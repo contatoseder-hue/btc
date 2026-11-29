@@ -5963,7 +5963,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     formatPrice(Number(trade.entry)),
                     formatPrice(Number(trade.exit)),
                     Number.isFinite(entryNotional) && entryNotional > 0 ? `$${entryNotional.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : '—',
-                    '10× (paper model)',
+                    '10× (Leveragel)',
                     fmtR(Number(trade.outcomeR)),
                     fmtUsdPnl(Number(trade.cashPnlUsd)),
                     String(trade.reason || '')
