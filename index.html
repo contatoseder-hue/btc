@@ -6166,7 +6166,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
         if (forceModeToggle) forceModeToggle.disabled = Boolean(state.position || (state.pending && state.pending.kind !== 'force-limit') || state.limitMode);
         if (forceRefreshButton) forceRefreshButton.disabled = !state.forceLimitMode || !state.enabled || Boolean(state.position);
         if (limitPriceInput && limitPriceInput.value !== state.limitPriceOverride) limitPriceInput.value = state.limitPriceOverride;
-        if ($('demoRobotLeverageMode')) $('demoRobotLeverageMode').textContent = '10× (paper model)';
+        if ($('demoRobotLeverageMode')) $('demoRobotLeverageMode').textContent = '10× (Leverage)';
         const fundingInput = $('demoRobotFunding');
         const allocationInput = $('demoRobotAllocation');
         const riskInput = $('demoRobotRisk');
@@ -6254,7 +6254,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 if ($('demoPositionStop')) $('demoPositionStop').textContent = formatPrice(p.activeStop);
                 if ($('demoPositionTp1')) $('demoPositionTp1').textContent = p.hitTP1 ? 'HIT ✓' : formatPrice(p.tp1);
                 if ($('demoPositionTp2')) $('demoPositionTp2').textContent = formatPrice(p.tp2);
-                if ($('demoPositionLeverage')) $('demoPositionLeverage').textContent = '10× (paper model)';
+                if ($('demoPositionLeverage')) $('demoPositionLeverage').textContent = '10× (Leverage)';
                 if ($('demoPositionNotional')) $('demoPositionNotional').textContent = fmtUsdPnl(Math.abs(mark * remainingQty)).replace(/^\+/, '');
                 const peakPnlEl = $('demoPositionPeakPnl');
                 if (peakPnlEl) {
@@ -7698,7 +7698,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
             Number(trade.entry),
             Number(trade.exit),
             Number(trade.notionalExposureAtEntry) || 0,
-            '10× (paper model)',
+            '10× (Leverage)',
             Number(trade.outcomeR) || 0,
             Number(trade.cashPnlUsd) || 0,
             String(trade.reason || '')
