@@ -2107,6 +2107,15 @@ a{color:#68dfff!important}
         <p class="trading-mode-copy live-sizing-note">These controls are intended for real BTC-USDT orders only. Minimum margin allocation: $2.00. Maximum initial stop-loss risk is capped at $0.20 per trade. At 9× leverage, $2 margin allows up to about $18 notional; BingX requires at least 10 USDT order notional. Orders that cannot satisfy both the minimum and the $0.20 stop-risk cap are blocked. This build sends orders through the secured Cloudflare Worker using the BingX API; it does not use the separate Signal Trading webhook instruction.</p>
       </div>
       <div id="tradingModeMessage" class="trading-mode-copy" role="status" aria-live="polite" style="margin-top:10px">Live mode is OFF. Check readiness, then switch it on to allow qualifying BTC robot entries to submit real orders.</div>
+      <div class="live-market-test" style="margin-top:14px;padding:12px;border:1px solid var(--border-color, #334155);border-radius:10px">
+        <div style="font-weight:700;margin-bottom:6px">One-time market-order connection test</div>
+        <p class="trading-mode-copy" style="margin:0 0 10px">Sends one real BTC-USDT market order only after you choose a side and confirm. Uses your live margin setting, 9× leverage, a 0.10% stop-loss and a 0.20% take-profit. Requires BTC selected, Live enabled, and no existing BTC position or open orders. This is a real-money order, not a paper test.</p>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button id="liveMarketTestLong" type="button">Test MARKET LONG</button>
+          <button id="liveMarketTestShort" type="button">Test MARKET SHORT</button>
+        </div>
+        <div id="liveMarketTestStatus" class="trading-mode-copy" role="status" aria-live="polite" style="margin-top:8px">No test order sent.</div>
+      </div>
       <div class="status-box" style="margin-top:14px;margin-bottom:0" aria-live="polite">
         <div class="status-title">BingX live account</div>
         <div id="liveExchangeStatus" class="value">Not reconciled</div>
@@ -8352,6 +8361,66 @@ setInterval(refreshMultiTimeframePanel, 60000);
   }
   liveCheckBtn.addEventListener("click", checkLiveReadiness);
   liveRefreshBtn?.addEventListener("click", () => refreshLiveAccount(false).catch(() => {}));
+  const liveMarketTestLongBtn = document.getElementById("liveMarketTestLong");
+  const liveMarketTestShortBtn = document.getElementById("liveMarketTestShort");
+  const liveMarketTestStatus = document.getElementById("liveMarketTestStatus");
+  let liveMarketTestAttempted = false;
+  async function sendOneTimeMarketTest(direction) {
+    if (liveMarketTestAttempted) {
+      liveMarketTestStatus.textContent = "This page has already attempted its one-time test. Refresh the dashboard only after checking BingX order and position status.";
+      return;
+    }
+    if (!liveModeExplicitlyEnabled || !liveToggle.checked) {
+      liveMarketTestStatus.textContent = "Blocked: enable Live and confirm readiness first.";
+      return;
+    }
+    if (selectedMarket !== "BTC") {
+      liveMarketTestStatus.textContent = "Blocked: select BTC in the market selector first.";
+      return;
+    }
+    const entry = Number(currentPrice);
+    if (!Number.isFinite(entry) || entry <= 0) {
+      liveMarketTestStatus.textContent = "Blocked: a valid live BTC price is not available.";
+      return;
+    }
+    const stopFraction = 0.001;
+    const targetFraction = 0.002;
+    const isLong = direction === "long";
+    const initialStop = entry * (isLong ? (1 - stopFraction) : (1 + stopFraction));
+    const tp2 = entry * (isLong ? (1 + targetFraction) : (1 - targetFraction));
+    const allocation = Number(liveAllocationInput.value);
+    const estimatedNotional = allocation * 9;
+    const details = `REAL BTC-USDT MARKET ORDER TEST\n\nSide: ${direction.toUpperCase()}\nApproximate current price: ${entry.toFixed(2)} USDT\nMargin allocation: ${allocation.toFixed(2)} USDT\nLeverage: 9×\nEstimated notional: ${estimatedNotional.toFixed(2)} USDT\nStop-loss trigger: ${initialStop.toFixed(2)} (0.10%)\nTake-profit trigger: ${tp2.toFixed(2)} (0.20%)\nMaximum configured initial stop risk: $0.20\n\nThis sends a REAL order to BingX. Market execution price can differ, and protection must be verified on BingX immediately after submission.\n\nSend this one-time order?`;
+    if (!window.confirm(details)) return;
+    const buttons = [liveMarketTestLongBtn, liveMarketTestShortBtn];
+    buttons.forEach(button => { if (button) button.disabled = true; });
+    liveMarketTestStatus.textContent = "Checking BingX for existing positions and open orders…";
+    try {
+      const snapshot = await reconcileLiveAccount();
+      const positions = Array.isArray(snapshot.positions) ? snapshot.positions : [];
+      const openOrders = Array.isArray(snapshot.openOrders) ? snapshot.openOrders : [];
+      const hasPosition = positions.some(p => Math.abs(Number(p.positionAmt ?? p.positionAmount ?? 0)) > 0);
+      if (hasPosition || openOrders.length) {
+        throw new Error("Test blocked: BingX already reports an open BTC position or open order. Review the BingX status panel before testing.");
+      }
+      // Set the one-shot lock immediately before submission; never auto-retry a live order.
+      liveMarketTestAttempted = true;
+      liveMarketTestStatus.textContent = "Submitting one market order to BingX…";
+      await submitLiveOrderForPosition({
+        market: "BTC", direction, entry, initialStop, tp2,
+        confirmTime: Date.now(), liveOrderType: "MARKET", liveLimitPrice: null
+      });
+      liveMarketTestStatus.textContent = "BingX accepted the test order request. Refresh status and verify the actual position plus stop-loss and take-profit orders on BingX immediately.";
+    } catch (error) {
+      liveMarketTestStatus.textContent = "Test failed or was blocked: " + (error?.message || "unknown error") + " Check BingX order history before attempting anything else.";
+      // Keep the one-shot lock after an uncertain submission to prevent duplicate orders.
+      liveMarketTestAttempted = true;
+    } finally {
+      buttons.forEach(button => { if (button) button.disabled = true; });
+    }
+  }
+  liveMarketTestLongBtn?.addEventListener("click", () => sendOneTimeMarketTest("long"));
+  liveMarketTestShortBtn?.addEventListener("click", () => sendOneTimeMarketTest("short"));
   liveToggle.addEventListener("change", async () => {
     if (!liveToggle.checked) {
       liveModeExplicitlyEnabled = false;
