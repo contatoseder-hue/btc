@@ -2107,15 +2107,6 @@ a{color:#68dfff!important}
         <p class="trading-mode-copy live-sizing-note">These controls are intended for real BTC-USDT orders only. Minimum margin allocation: $2.00. Maximum initial stop-loss risk is capped at $0.20 per trade. At 9× leverage, $2 margin allows up to about $18 notional; BingX requires at least 10 USDT order notional. Orders that cannot satisfy both the minimum and the $0.20 stop-risk cap are blocked. This build sends orders through the secured Cloudflare Worker using the BingX API; it does not use the separate Signal Trading webhook instruction.</p>
       </div>
       <div id="tradingModeMessage" class="trading-mode-copy" role="status" aria-live="polite" style="margin-top:10px">Live mode is OFF. Check readiness, then switch it on to allow qualifying BTC robot entries to submit real orders.</div>
-      <div class="live-market-test" style="margin-top:14px;padding:12px;border:1px solid var(--border-color, #334155);border-radius:10px">
-        <div style="font-weight:700;margin-bottom:6px">One-time market-order connection test</div>
-        <p class="trading-mode-copy" style="margin:0 0 10px">Sends one real BTC-USDT market order only after you choose a side and confirm. Uses your live margin setting, 9× leverage, a 0.10% stop-loss and a 0.20% take-profit. Requires BTC selected, Live enabled, and no existing BTC position or open orders. This is a real-money order, not a paper test.</p>
-        <div style="display:flex;flex-wrap:wrap;gap:8px">
-          <button id="liveMarketTestLong" type="button">Test MARKET LONG</button>
-          <button id="liveMarketTestShort" type="button">Test MARKET SHORT</button>
-        </div>
-        <div id="liveMarketTestStatus" class="trading-mode-copy" role="status" aria-live="polite" style="margin-top:8px">No test order sent.</div>
-      </div>
       <div class="status-box" style="margin-top:14px;margin-bottom:0" aria-live="polite">
         <div class="status-title">BingX live account</div>
         <div id="liveExchangeStatus" class="value">Not reconciled</div>
@@ -6291,11 +6282,13 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     const exitFeeEstimate = Math.abs(mark * remainingQty) * feeRate;
                     const roundTripFeeEstimate = entryFeeEstimate + exitFeeEstimate;
                     const protectionStatus = p.hitTP1 ? 'TP1 reached; runner stop uses the existing breakeven rule.' : (!state.autoPreTp1Protection ? 'Auto Pre-TP1 Protection is OFF; original stop loss remains active.' : (p.profitProtectionActive ? `Pre-TP1 fee-covering stop ACTIVE at ${formatPrice(p.activeStop)}; estimated round-trip fees $${roundTripFeeEstimate.toFixed(2)}.` : `Pre-TP1 fee protection waiting; estimated round-trip fees $${roundTripFeeEstimate.toFixed(2)} at ${(Number(state.assumedFeeRatePct) || 0).toFixed(3)}% per side.`));
-                    const earlyReversalStatus = (p.hitTP1 || p.earlyReversalPermanentlyOff)
-                        ? 'OFF permanently for this position after TP1.'
+                    const earlyReversalStatus = (p.hitTP1 || p.profitProtectionActive || p.earlyReversalPermanentlyOff)
+                        ? 'OFF for this position; profit protection has priority.'
                         : (p.earlyReversalActive
-                            ? `ACTIVE; watching confirmed 5-minute reversal conditions from the ${p.earlyReversalMode === 'favorable' ? 'favorable peak' : 'adverse move against entry'}.`
-                            : 'OFF; waiting for price to move either against entry or into profit.');
+                            ? 'ACTIVE; watching confirmed 5-minute reversal conditions while price is adverse.'
+                            : (p.earlyReversalRearmAllowed === false
+                                ? 'OFF after confirmed recovery; waiting for a fresh non-losing phase before re-arming.'
+                                : 'OFF; waiting for price to move against the position.'));
                                         $('demoPositionPnlBreakdown').textContent = `Initial margin allocation: $${estimatedMargin.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · Initial notional target at 10×: $${(estimatedMargin * 10).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} · ${riskWarning} · Realized from partial exits: ${fmtUsdPnl(realized)} · Floating PnL on remaining quantity: ${fmtUsdPnl(floatingPnl)} · Remaining notional exposure: $${remainingNotional.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}. ${protectionStatus} Early Reversal: ${earlyReversalStatus} Fee-covering stop uses estimated entry + exit fees and a small $0.05 minimum / 10% fee buffer. This is paper-only; PnL otherwise excludes fees, spread, slippage and instrument-specific contract sizing.`;
 
                 }
@@ -6587,7 +6580,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
             profitProtectionStop: null,
             earlyReversalActive: false,
             earlyReversalActivatedAt: 0,
-            earlyReversalMode: null,
             earlyReversalPermanentlyOff: false,
             openedAt: new Date(),
             level: level.price,
@@ -6733,17 +6725,16 @@ setInterval(refreshMultiTimeframePanel, 60000);
         const swingLookbackBars = 3;
         if (!p) return false;
 
-        // Pre-TP1 and Early Reversal may monitor the same position together.
-        // Only TP1 permanently retires Early Reversal for this position; persist
-        // that state so a refresh cannot accidentally re-enable it afterward.
-        if (p.hitTP1 || p.earlyReversalPermanentlyOff) {
+        // Pre-TP1 protection and TP1 take priority over Early Reversal for the
+        // remainder of this position. This flag is stored on the position so a
+        // refresh cannot accidentally re-enable Early Reversal mid-trade.
+        if (p.hitTP1 || p.profitProtectionActive || p.earlyReversalPermanentlyOff) {
             if (!p.earlyReversalPermanentlyOff) {
                 p.earlyReversalPermanentlyOff = true;
                 p.earlyReversalActive = false;
                 p.earlyReversalActivatedAt = 0;
-                p.earlyReversalMode = null;
                 state.earlyReversalRetestSetup = null;
-                logEvent(`Early Reversal switched OFF permanently for this ${p.direction.toUpperCase()} position because TP1 activated. TP management now controls the runner.`);
+                logEvent(`Early Reversal switched OFF permanently for this ${p.direction.toUpperCase()} position because ${p.hitTP1 ? 'TP1' : 'Pre-TP1 protection'} activated. Profit protection now controls the exit.`);
             }
             return false;
         }
@@ -6751,25 +6742,20 @@ setInterval(refreshMultiTimeframePanel, 60000);
         if (!state.earlyReversalProtection) {
             p.earlyReversalActive = false;
             p.earlyReversalActivatedAt = 0;
-            p.earlyReversalMode = null;
             state.earlyReversalRetestSetup = null;
             return false;
         }
 
         const direction = p.direction;
-        const entryPrice = Number(p.entry);
-        const adverseNow = direction === 'long' ? markPrice < entryPrice : markPrice > entryPrice;
-        const favorableNow = direction === 'long' ? markPrice > entryPrice : markPrice < entryPrice;
+        const adverseNow = direction === 'long' ? markPrice < Number(p.entry) : markPrice > Number(p.entry);
         if (!p.earlyReversalActive) {
-            // Arm on either side of entry: adverse-side monitoring preserves the
-            // original behavior, while favorable-side monitoring protects an
-            // unrealized gain from a confirmed reversal off the profitable peak.
-            if (!adverseNow && !favorableNow) return false;
-            p.earlyReversalMode = adverseNow ? 'adverse' : 'favorable';
+            // Arm only once the live mark is on the losing side of entry. Start
+            // the confirmation clock now so older candles cannot close the trade.
+            if (!adverseNow) return false;
             p.earlyReversalActive = true;
             p.earlyReversalActivatedAt = Date.now();
             state.earlyReversalRetestSetup = null;
-            logEvent(`Early Reversal switched ON for ${direction.toUpperCase()}: monitoring a confirmed reversal from the ${p.earlyReversalMode === 'favorable' ? 'favorable peak' : 'adverse move against entry'} using the existing 5-minute swing-break setup.`);
+            logEvent(`Early Reversal switched ON for ${direction.toUpperCase()}: current price is moving against the open position. Waiting for the existing confirmed 5-minute swing-break setup.`);
         }
 
         if (!Array.isArray(bars) || bars.length < swingLookbackBars + 1) return false;
@@ -6819,13 +6805,12 @@ setInterval(refreshMultiTimeframePanel, 60000);
 
             // Even without an active warning, a completed 5m close back to the
             // non-losing side of entry confirms recovery and disarms the feature.
-            if (p.earlyReversalActive && p.earlyReversalMode === 'adverse' && !setup) {
-                const recoveredToEntry = direction === 'long' ? close >= entryPrice : close <= entryPrice;
+            if (p.earlyReversalActive && !setup) {
+                const recoveredToEntry = direction === 'long' ? close >= Number(p.entry) : close <= Number(p.entry);
                 if (recoveredToEntry) {
                     p.earlyReversalActive = false;
                     p.earlyReversalActivatedAt = 0;
-                    p.earlyReversalMode = null;
-                    logEvent(`Early Reversal adverse-side watch switched OFF: ${direction.toUpperCase()} recovery confirmed by a completed 5-minute candle closing back to the non-losing side of entry ${formatPrice(entryPrice)}. The favorable-side watch can now activate while the position remains open.`);
+                    logEvent(`Early Reversal switched OFF: ${direction.toUpperCase()} recovery confirmed by a completed 5-minute candle closing back to the non-losing side of entry ${formatPrice(Number(p.entry))}. Position remains open; Early Reversal may reactivate only if price moves against it again before Pre-TP1 protection.`);
                     state.earlyReversalRetestSetup = null;
                     setup = null;
                     break;
@@ -6836,16 +6821,14 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 const barsAfterWarning = (Number(setup.barsAfterWarning) || 0) + 1;
                 const warningOpen = Number(setup.warningOpen);
                 const swingLevel = Number(setup.swingLevel);
-                const monitoringMode = setup.monitoringMode || p.earlyReversalMode || 'adverse';
                 const recoveredThroughWarning = direction === 'long' ? close >= warningOpen : close <= warningOpen;
-                const recoveredToEntry = monitoringMode === 'adverse' && (direction === 'long' ? close >= entryPrice : close <= entryPrice);
+                const recoveredToEntry = direction === 'long' ? close >= Number(p.entry) : close <= Number(p.entry);
                 const recovered = recoveredThroughWarning || recoveredToEntry;
                 const structureBreak = direction === 'long'
                     ? (isBearish && close < swingLevel)
                     : (isBullish && close > swingLevel);
-                const modeCanExit = monitoringMode === 'favorable' || adverseNow;
 
-                if (structureBreak && modeCanExit) {
+                if (structureBreak && adverseNow) {
                     const qty = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
                     const pnlMetrics = updatePositionPnlMetrics(p, markPrice);
                     const realized = Number(p.realizedPnlUsd) || 0;
@@ -6855,8 +6838,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     const givebackFromPeakUsd = Math.max(0, peakPnlUsd - exitPnlUsd);
                     const risk = Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
                     const outcomeR = exitPnlUsd / risk;
-                    const reason = `early reversal confirmed from ${monitoringMode === 'favorable' ? 'favorable peak' : 'adverse move'}: closed 5m candle broke ${direction === 'long' ? 'swing support' : 'swing resistance'} at ${formatPrice(swingLevel)}`;
-                    logEvent(`Early Reversal CONFIRMED: ${direction.toUpperCase()} position; completed 5m candle closed beyond the prior ${swingLookbackBars}-candle swing level ${formatPrice(swingLevel)} during ${monitoringMode === 'favorable' ? 'favorable-peak reversal monitoring' : 'adverse-side monitoring'}. Peak PnL ${fmtUsdPnl(peakPnlUsd)}; PnL at exit ${fmtUsdPnl(exitPnlUsd)}; giveback from peak ${fmtUsdAmount(givebackFromPeakUsd)}. Closing the paper position.`);
+                    const reason = `early reversal confirmed: closed 5m candle broke ${direction === 'long' ? 'swing support' : 'swing resistance'} at ${formatPrice(swingLevel)}`;
+                    logEvent(`Early Reversal CONFIRMED: ${direction.toUpperCase()} position; completed 5m candle closed beyond the prior ${swingLookbackBars}-candle swing level ${formatPrice(swingLevel)} while the trade remained adverse. Peak PnL ${fmtUsdPnl(peakPnlUsd)}; PnL at exit ${fmtUsdPnl(exitPnlUsd)}; giveback from peak ${fmtUsdAmount(givebackFromPeakUsd)}. Closing the paper position.`);
                     state.earlyReversalRetestSetup = null;
                     closePaperPosition(outcomeR, reason, markPrice);
                     return true;
@@ -6865,8 +6848,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 if (recovered) {
                     p.earlyReversalActive = false;
                     p.earlyReversalActivatedAt = 0;
-                    p.earlyReversalMode = null;
-                    logEvent(`Early Reversal watch switched OFF: ${direction.toUpperCase()} recovery confirmed by a completed 5-minute candle closing back through ${recoveredToEntry ? 'entry' : 'the warning candle open'} at ${formatPrice(recoveredToEntry ? entryPrice : warningOpen)}. Position remains open; monitoring can reactivate when price enters either a new adverse or favorable phase.`);
+                    logEvent(`Early Reversal switched OFF: ${direction.toUpperCase()} recovery confirmed by a completed 5-minute candle closing back through ${recoveredToEntry ? 'entry' : 'the warning candle open'} at ${formatPrice(recoveredToEntry ? Number(p.entry) : warningOpen)}. Position remains open; Early Reversal may reactivate only if price moves against it again before Pre-TP1 protection.`);
                     setup = null;
                     state.earlyReversalRetestSetup = null;
                     setupResolvedOnThisBar = true;
@@ -6882,10 +6864,9 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 }
             }
 
-            // Create the same reversal warning in either monitoring mode. In
-            // favorable mode this watches a pullback from the profitable peak;
-            // in adverse mode it preserves the original loss-side behavior.
-            if (p.earlyReversalActive && !setup && !setupResolvedOnThisBar && i >= swingLookbackBars) {
+            // Do not create a new warning while the position is no longer losing.
+            // Existing warnings may still resolve through confirmed recovery above.
+            if (p.earlyReversalActive && adverseNow && !setup && !setupResolvedOnThisBar && i >= swingLookbackBars) {
                 const prior = closed.slice(i - swingLookbackBars, i);
                 const priorLows = prior.map(c => Number(c[3])).filter(Number.isFinite);
                 const priorHighs = prior.map(c => Number(c[2])).filter(Number.isFinite);
@@ -6894,7 +6875,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     const swingLevel = Math.min(...priorLows);
                     setup = {
                         direction,
-                        monitoringMode: p.earlyReversalMode || 'adverse',
                         warningOpen: open,
                         warningHigh: high,
                         warningLow: low,
@@ -6903,12 +6883,11 @@ setInterval(refreshMultiTimeframePanel, 60000);
                         barsAfterWarning: 0
                     };
                     state.earlyReversalRetestSetup = setup;
-                    logEvent(`Early Reversal WARNING for LONG: bearish 5m candle closed during ${setup.monitoringMode === 'favorable' ? 'favorable-peak monitoring' : 'adverse-side monitoring'}. No exit yet. Waiting up to ${confirmWindowBars} completed candles for a bearish close below prior swing support ${formatPrice(swingLevel)}.`);
+                    logEvent(`Early Reversal WARNING for LONG: bearish 5m candle closed while the position is losing. No exit yet. Waiting up to ${confirmWindowBars} completed candles for a bearish close below prior swing support ${formatPrice(swingLevel)}.`);
                 } else if (direction === 'short' && isBullish && priorHighs.length === swingLookbackBars) {
                     const swingLevel = Math.max(...priorHighs);
                     setup = {
                         direction,
-                        monitoringMode: p.earlyReversalMode || 'adverse',
                         warningOpen: open,
                         warningHigh: high,
                         warningLow: low,
@@ -6917,7 +6896,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                         barsAfterWarning: 0
                     };
                     state.earlyReversalRetestSetup = setup;
-                    logEvent(`Early Reversal WARNING for SHORT: bullish 5m candle closed during ${setup.monitoringMode === 'favorable' ? 'favorable-peak monitoring' : 'adverse-side monitoring'}. No exit yet. Waiting up to ${confirmWindowBars} completed candles for a bullish close above prior swing resistance ${formatPrice(swingLevel)}.`);
+                    logEvent(`Early Reversal WARNING for SHORT: bullish 5m candle closed while the position is losing. No exit yet. Waiting up to ${confirmWindowBars} completed candles for a bullish close above prior swing resistance ${formatPrice(swingLevel)}.`);
                 }
             }
         }
@@ -8373,66 +8352,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
   }
   liveCheckBtn.addEventListener("click", checkLiveReadiness);
   liveRefreshBtn?.addEventListener("click", () => refreshLiveAccount(false).catch(() => {}));
-  const liveMarketTestLongBtn = document.getElementById("liveMarketTestLong");
-  const liveMarketTestShortBtn = document.getElementById("liveMarketTestShort");
-  const liveMarketTestStatus = document.getElementById("liveMarketTestStatus");
-  let liveMarketTestAttempted = false;
-  async function sendOneTimeMarketTest(direction) {
-    if (liveMarketTestAttempted) {
-      liveMarketTestStatus.textContent = "This page has already attempted its one-time test. Refresh the dashboard only after checking BingX order and position status.";
-      return;
-    }
-    if (!liveModeExplicitlyEnabled || !liveToggle.checked) {
-      liveMarketTestStatus.textContent = "Blocked: enable Live and confirm readiness first.";
-      return;
-    }
-    if (selectedMarket !== "BTC") {
-      liveMarketTestStatus.textContent = "Blocked: select BTC in the market selector first.";
-      return;
-    }
-    const entry = Number(currentPrice);
-    if (!Number.isFinite(entry) || entry <= 0) {
-      liveMarketTestStatus.textContent = "Blocked: a valid live BTC price is not available.";
-      return;
-    }
-    const stopFraction = 0.001;
-    const targetFraction = 0.002;
-    const isLong = direction === "long";
-    const initialStop = entry * (isLong ? (1 - stopFraction) : (1 + stopFraction));
-    const tp2 = entry * (isLong ? (1 + targetFraction) : (1 - targetFraction));
-    const allocation = Number(liveAllocationInput.value);
-    const estimatedNotional = allocation * 9;
-    const details = `REAL BTC-USDT MARKET ORDER TEST\n\nSide: ${direction.toUpperCase()}\nApproximate current price: ${entry.toFixed(2)} USDT\nMargin allocation: ${allocation.toFixed(2)} USDT\nLeverage: 9×\nEstimated notional: ${estimatedNotional.toFixed(2)} USDT\nStop-loss trigger: ${initialStop.toFixed(2)} (0.10%)\nTake-profit trigger: ${tp2.toFixed(2)} (0.20%)\nMaximum configured initial stop risk: $0.20\n\nThis sends a REAL order to BingX. Market execution price can differ, and protection must be verified on BingX immediately after submission.\n\nSend this one-time order?`;
-    if (!window.confirm(details)) return;
-    const buttons = [liveMarketTestLongBtn, liveMarketTestShortBtn];
-    buttons.forEach(button => { if (button) button.disabled = true; });
-    liveMarketTestStatus.textContent = "Checking BingX for existing positions and open orders…";
-    try {
-      const snapshot = await reconcileLiveAccount();
-      const positions = Array.isArray(snapshot.positions) ? snapshot.positions : [];
-      const openOrders = Array.isArray(snapshot.openOrders) ? snapshot.openOrders : [];
-      const hasPosition = positions.some(p => Math.abs(Number(p.positionAmt ?? p.positionAmount ?? 0)) > 0);
-      if (hasPosition || openOrders.length) {
-        throw new Error("Test blocked: BingX already reports an open BTC position or open order. Review the BingX status panel before testing.");
-      }
-      // Set the one-shot lock immediately before submission; never auto-retry a live order.
-      liveMarketTestAttempted = true;
-      liveMarketTestStatus.textContent = "Submitting one market order to BingX…";
-      await submitLiveOrderForPosition({
-        market: "BTC", direction, entry, initialStop, tp2,
-        confirmTime: Date.now(), liveOrderType: "MARKET", liveLimitPrice: null
-      });
-      liveMarketTestStatus.textContent = "BingX accepted the test order request. Refresh status and verify the actual position plus stop-loss and take-profit orders on BingX immediately.";
-    } catch (error) {
-      liveMarketTestStatus.textContent = "Test failed or was blocked: " + (error?.message || "unknown error") + " Check BingX order history before attempting anything else.";
-      // Keep the one-shot lock after an uncertain submission to prevent duplicate orders.
-      liveMarketTestAttempted = true;
-    } finally {
-      buttons.forEach(button => { if (button) button.disabled = true; });
-    }
-  }
-  liveMarketTestLongBtn?.addEventListener("click", () => sendOneTimeMarketTest("long"));
-  liveMarketTestShortBtn?.addEventListener("click", () => sendOneTimeMarketTest("short"));
   liveToggle.addEventListener("change", async () => {
     if (!liveToggle.checked) {
       liveModeExplicitlyEnabled = false;
