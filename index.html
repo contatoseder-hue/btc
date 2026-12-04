@@ -1,3 +1,74 @@
+<html><body>
+        <div style="display:flex;flex-wrap:wrap;gap:8px">
+          <button id="liveMarketTestLong" type="button">Test MARKET LONG</button>
+          <button id="liveMarketTestShort" type="button">Test MARKET SHORT</button>
+        </div>
+<script>
+(() => {
+  "use strict";
+  const WORKER_AUTH_URL = "https://gold-eci-api.contatoseder.workers.dev/?auth=supabase";
+  const liveToggle = document.getElementById("enableLiveTrading");
+  const liveAllocationInput = document.getElementById("liveAllocationUsd");
+  const liveRiskInput = document.getElementById("liveRiskUsd");
+  const liveMessage = document.getElementById("tradingModeMessage");
+  const liveMarketTestStatus = document.getElementById("liveMarketTestStatus");
+  const liveMarketTestLongBtn = document.getElementById("liveMarketTestLong");
+  const liveMarketTestShortBtn = document.getElementById("liveMarketTestShort");
+  let liveModeExplicitlyEnabled = false;
+  let trackedLiveOrderId = "";
+  const getClient = () => ({ auth: { getSession: async () => ({ data: { session: { access_token: "tok" } }, error: null }) } });
+  const logEvent = (m) => { window.__logs.push(m); };
+  const refreshLiveAccount = async () => {};
+  async function sendOneTimeMarketTest(d) { window.__realTestCalled = d; }
+  async function submitLiveOrderForPosition(position) {
+    if (!liveModeExplicitlyEnabled || !liveToggle.checked || !position) return;
+    const client = getClient();
+    const { data, error } = await client.auth.getSession();
+    if (error) throw error;
+    const session = data && data.session;
+    if (!session?.access_token) throw new Error("Live order cancelled: authenticated session is missing.");
+    if (String(position.market).toUpperCase() !== "BTC") {
+      throw new Error("Live order blocked: only BTC-USDT has been enabled. Gold and Silver remain paper-only until their BingX contracts are verified.");
+    }
+    const stopDistance = Math.abs(Number(position.entry) - Number(position.initialStop));
+    if (!Number.isFinite(stopDistance) || stopDistance <= 0) throw new Error("Live order blocked: invalid stop distance.");
+    const liveAllocationUsd = Number(liveAllocationInput.value);
+    const liveRiskUsd = Number(liveRiskInput.value);
+    const liveNotionalUsd = liveAllocationUsd * 9;
+    const maxQuantityByRisk = liveRiskUsd / stopDistance;
+    const maxQuantityByMargin = liveNotionalUsd / Number(position.entry);
+    const maxPermittedQuantity = Math.min(maxQuantityByRisk, maxQuantityByMargin);
+    let liveQuantity = Math.floor(maxPermittedQuantity * 10000 + 1e-9) / 10000;
+    if (liveQuantity * Number(position.entry) < 10) {
+      const minimumNotionalQuantity = Math.ceil((10 / Number(position.entry)) * 10000 - 1e-9) / 10000;
+      if (minimumNotionalQuantity <= maxPermittedQuantity + 1e-9) liveQuantity = minimumNotionalQuantity;
+      else throw new Error("Live order blocked: BingX minimum order is 10 USDT, but this stop distance cannot satisfy both the $0.20 risk cap and the selected margin at 9×.");
+    }
+    const response = await fetch(WORKER_AUTH_URL.replace("?auth=supabase", "?live=order"), {
+      method: "POST", cache: "no-store",
+      headers: { "Accept": "application/json", "Content-Type": "application/json", "Authorization": "Bearer " + session.access_token },
+      body: JSON.stringify({
+        confirmLive: true, symbol: "BTC-USDT", direction: position.direction,
+        quantity: liveQuantity, entryPrice: position.entry, stopLoss: position.initialStop,
+        takeProfit: position.tp2, orderType: position.liveOrderType || "MARKET",
+        limitPrice: position.liveLimitPrice || null, maxRiskUsd: liveRiskUsd,
+        marginAllocationUsd: liveAllocationUsd, leverage: 9,
+        signalTimestamp: Number(position.confirmTime || Date.now())
+      })
+    });
+    const text = await response.text();
+    let body; try { body = text ? JSON.parse(text) : {}; } catch (_) { body = { error: text || "Worker returned an invalid response." }; }
+    if (!response.ok || body.ok !== true) throw new Error(body.error || "BingX rejected the live order.");
+    trackedLiveOrderId = String(body.order?.orderId || body.order?.orderID || "");
+    logEvent(`LIVE BTC-USDT ${position.direction.toUpperCase()} order accepted by BingX. Order ID: ${trackedLiveOrderId || "not returned"}.`);
+    liveMessage.textContent = `BingX accepted the ${position.direction.toUpperCase()} order request.`;
+    refreshLiveAccount(false).catch(() => {});
+  }
+  liveMarketTestLongBtn?.addEventListener("click", () => sendOneTimeMarketTest("long"));
+  liveMarketTestShortBtn?.addEventListener("click", () => sendOneTimeMarketTest("short"));
+  window.__t = { submit: submitLiveOrderForPosition, tracked: () => trackedLiveOrderId, setLive: v => { liveModeExplicitlyEnabled = v; liveToggle.checked = v; } };
+})();
+</script></body></html>
 
 
 <!DOCTYPE html>
