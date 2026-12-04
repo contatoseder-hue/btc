@@ -1,9 +1,5 @@
 
-<html><body>
-        <div style="display:flex;flex-wrap:wrap;gap:8px">
-          <button id="liveMarketTestLong" type="button">Test MARKET LONG</button>
-          <button id="liveMarketTestShort" type="button">Test MARKET SHORT</button>
-        </div>
+
 <script>
 (() => {
   "use strict";
@@ -2082,7 +2078,7 @@ a{color:#68dfff!important}
                 <div id="marketPriceLabel" class="label">
                     <span id="marketPriceLabelText">BingX Gold Live Price</span>
                     <span id="marketPriceLive" class="live-indicator" style="margin-left:8px;">
-                        <img class="live-signal-gif" src="assets/scanning.gif" alt="Live signal" width="20" height="20">
+                        <img class="live-signal-gif" src="https://cdn3.emoji.gg/emojis/8218-alert.gif" alt="Live signal" width="20" height="20">
                         <span>LIVE</span>
                     </span>
                 </div>
@@ -2194,21 +2190,6 @@ a{color:#68dfff!important}
         <div id="liveExchangePosition" class="small">Position: —</div>
         <div id="liveExchangeOrders" class="small">Open orders: —</div>
         <div id="liveExchangeLastChecked" class="small">Last checked: —</div>
-        <div id="livePositionAudioControls" style="margin-top:12px;padding:10px;border:1px solid var(--border-color, #334155);border-radius:9px">
-          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
-            <strong style="font-size:13px">Live position sound alerts</strong>
-            <span id="liveSoundStatus" class="small" style="margin:0">Sound alerts OFF · enable in this browser</span>
-          </div>
-          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
-            <button id="liveSoundEnableBtn" type="button" style="width:auto;flex:1 1 150px;margin:0">Enable sound alerts</button>
-            <button id="liveSoundTestBtn" type="button" disabled style="width:auto;flex:1 1 120px;margin:0">Test sounds</button>
-            <label for="liveSoundVolume" style="display:flex;align-items:center;gap:7px;font-size:12px;color:#aab7c4">
-              Volume
-              <input id="liveSoundVolume" type="range" min="0" max="100" step="5" value="85" style="width:115px;padding:0;accent-color:#22c55e">
-            </label>
-          </div>
-          <div class="small" style="margin-top:7px">OPEN: three rising beeps · CLOSED: two descending tones. Alerts require a confirmed BingX position change.</div>
-        </div>
         <button id="refreshLiveAccount" type="button">Refresh BingX status</button>
       </div>
     </section>
@@ -2274,7 +2255,7 @@ a{color:#68dfff!important}
             Demo robot is off. Start it to monitor market structure. It cannot place real orders.
         </div>
         <div id="demoRobotScanning" class="demo-robot-scanning" style="display:none;" role="status" aria-live="polite">
-            <img id="demoRobotScanGif" class="demo-robot-scan-gif" src="https://raw.githubusercontent.com/contatoseder-hue/btc/refs/heads/main/assets/scanning.gif" alt="Radar scanning animation" loading="eager" onerror="this.style.display='none'; const fallback=this.parentElement.querySelector('.demo-robot-scanning-icon'); if(fallback) fallback.style.display='flex';">
+            <img id="demoRobotScanGif" class="demo-robot-scan-gif" src="https://s6.ezgif.com/tmp/ezgif-6d4fe3f010575754.webp" alt="Radar scanning animation" loading="eager" onerror="this.style.display='none'; const fallback=this.parentElement.querySelector('.demo-robot-scanning-icon'); if(fallback) fallback.style.display='flex';">
             <span class="demo-robot-scanning-icon" aria-hidden="true" style="display:none">📡</span>
             <span><strong>Scanning the market</strong><small>Looking for the best valid entry point and direction…</small></span>
         </div>
@@ -3546,7 +3527,7 @@ async function fetchCurrentPrice() {
         if (requestMarket === "GOLD") { const capPrice = document.getElementById("terminalMarketCapValue"); if (capPrice) capPrice.textContent = `$${(currentPrice / 1000).toFixed(2)}K`; }
         const marketPriceLive = document.getElementById("marketPriceLive");
         if (marketPriceLive) {
-            marketPriceLive.innerHTML = `<img class="live-signal-gif" src="assets/scanning.gif" alt="Live signal" width="20" height="20"><span>LIVE • ${getMarketPriceSourceBadge(requestMarket)}</span>`;
+            marketPriceLive.innerHTML = `<img class="live-signal-gif" src="https://cdn3.emoji.gg/emojis/8218-alert.gif" alt="Live signal" width="20" height="20"><span>LIVE • ${getMarketPriceSourceBadge(requestMarket)}</span>`;
             marketPriceLive.style.color = "#22c55e";
         }
         const market = getMarketConfig();
@@ -3566,7 +3547,7 @@ async function fetchCurrentPrice() {
                 if (capPrice) capPrice.textContent = `$${(currentPrice / 1000).toFixed(2)}K`;
                 const marketPriceLive = document.getElementById("marketPriceLive");
                 if (marketPriceLive) {
-                    marketPriceLive.innerHTML = '<img class="live-signal-gif" src="assets/scanning.gif" alt="Live signal" width="20" height="20"><span>LIVE • BINANCE SPOT PAXG/USDT (DIRECT FALLBACK)</span>';
+                    marketPriceLive.innerHTML = '<img class="live-signal-gif" src="https://cdn3.emoji.gg/emojis/8218-alert.gif" alt="Live signal" width="20" height="20"><span>LIVE • BINANCE SPOT PAXG/USDT (DIRECT FALLBACK)</span>';
                     marketPriceLive.style.color = "#22c55e";
                 }
                 const priceLine = document.getElementById("priceLine");
@@ -6817,19 +6798,20 @@ setInterval(refreshMultiTimeframePanel, 60000);
         const p = state.position;
         const bars = state.positionReversalCandles;
         const candleMs = 5 * 60 * 1000;
-        const length = 10;
+        const confirmWindowBars = 3;
+        const swingLookbackBars = 3;
         if (!p) return false;
 
-        // Early Reversal remains available after Pre-TP1 protection activates.
-        // TP1 ends Early Reversal for the runner; before TP1, a confirmed adverse
-        // 5-minute DEMA(10) cross exits the paper position at the candle close.
-        if (p.hitTP1 || p.earlyReversalPermanentlyOff) {
+        // Pre-TP1 protection and TP1 take priority over Early Reversal for the
+        // remainder of this position. This flag is stored on the position so a
+        // refresh cannot accidentally re-enable Early Reversal mid-trade.
+        if (p.hitTP1 || p.profitProtectionActive || p.earlyReversalPermanentlyOff) {
             if (!p.earlyReversalPermanentlyOff) {
                 p.earlyReversalPermanentlyOff = true;
                 p.earlyReversalActive = false;
                 p.earlyReversalActivatedAt = 0;
                 state.earlyReversalRetestSetup = null;
-                logEvent(`Early Reversal switched OFF permanently for this ${p.direction.toUpperCase()} position because TP1 activated. The runner's existing breakeven stop controls the exit.`);
+                logEvent(`Early Reversal switched OFF permanently for this ${p.direction.toUpperCase()} position because ${p.hitTP1 ? 'TP1' : 'Pre-TP1 protection'} activated. Profit protection now controls the exit.`);
             }
             return false;
         }
@@ -6844,72 +6826,159 @@ setInterval(refreshMultiTimeframePanel, 60000);
         const direction = p.direction;
         const adverseNow = direction === 'long' ? markPrice < Number(p.entry) : markPrice > Number(p.entry);
         if (!p.earlyReversalActive) {
+            // Arm only once the live mark is on the losing side of entry. Start
+            // the confirmation clock now so older candles cannot close the trade.
             if (!adverseNow) return false;
             p.earlyReversalActive = true;
             p.earlyReversalActivatedAt = Date.now();
             state.earlyReversalRetestSetup = null;
-            logEvent(`Early Reversal switched ON for ${direction.toUpperCase()}: price is moving against the open position. Monitoring confirmed 5-minute candles for the configured reversal signal.`);
+            logEvent(`Early Reversal switched ON for ${direction.toUpperCase()}: current price is moving against the open position. Waiting for the existing confirmed 5-minute swing-break setup.`);
         }
 
-        if (!Array.isArray(bars) || bars.length < length * 2 + 2) return false;
+        if (!Array.isArray(bars) || bars.length < swingLookbackBars + 1) return false;
         const closed = bars.filter(c => c && c[6] !== true &&
             Number.isFinite(Number(c[0])) && Number.isFinite(Number(c[1])) &&
             Number.isFinite(Number(c[2])) && Number.isFinite(Number(c[3])) &&
             Number.isFinite(Number(c[4])))
             .sort((a, b) => Number(a[0]) - Number(b[0]));
-        if (closed.length < length * 2 + 2) return false;
+        if (closed.length < swingLookbackBars + 1) return false;
 
-        // Standard DEMA(10): 2 × EMA(close, 10) − EMA(EMA(close, 10), 10).
-        const alpha = 2 / (length + 1);
-        const ema1 = [];
-        const ema2 = [];
-        const dema = [];
-        for (let i = 0; i < closed.length; i++) {
-            const close = Number(closed[i][4]);
-            ema1[i] = i === 0 ? close : alpha * close + (1 - alpha) * ema1[i - 1];
-            ema2[i] = i === 0 ? ema1[i] : alpha * ema1[i] + (1 - alpha) * ema2[i - 1];
-            dema[i] = 2 * ema1[i] - ema2[i];
-        }
-
-        const openedAt = p.openedAt instanceof Date ? p.openedAt.getTime() : new Date(p.openedAt || 0).getTime();
+        const openedAt = p.openedAt instanceof Date
+            ? p.openedAt.getTime()
+            : new Date(p.openedAt || 0).getTime();
         const validOpenedAt = Number.isFinite(openedAt) && openedAt > 0 ? openedAt : 0;
         const activatedAt = Number(p.earlyReversalActivatedAt) || Date.now();
+        let setup = state.earlyReversalRetestSetup;
+        let processedAny = false;
 
-        // Process each completed candle only once. The cross must occur after
-        // entry and after Early Reversal activates, preventing stale signals.
-        for (let i = 1; i < closed.length; i++) {
+        // Process newly completed candles in order. Only candles closed after
+        // both entry and activation are eligible for this Early Reversal cycle.
+        for (let i = 0; i < closed.length; i++) {
             const candle = closed[i];
             const candleTime = Number(candle[0]);
             if (candleTime <= Number(state.lastEarlyReversalCandleTime || 0)) continue;
+
             state.lastEarlyReversalCandleTime = candleTime;
-
-            const closeTime = candleTime + candleMs;
-            if ((validOpenedAt && closeTime <= validOpenedAt) || closeTime <= activatedAt) continue;
-
-            const previousClose = Number(closed[i - 1][4]);
-            const currentClose = Number(candle[4]);
-            const crossedAgainstLong = previousClose >= dema[i - 1] && currentClose < dema[i];
-            const crossedAgainstShort = previousClose <= dema[i - 1] && currentClose > dema[i];
-
-            // A completed candle back through entry cancels the adverse phase,
-            // matching the previous Early Reversal recovery behavior.
-            const recoveredToEntry = direction === 'long' ? currentClose >= Number(p.entry) : currentClose <= Number(p.entry);
-            if (recoveredToEntry) {
-                p.earlyReversalActive = false;
-                p.earlyReversalActivatedAt = 0;
-                logEvent(`Early Reversal switched OFF: ${direction.toUpperCase()} recovery confirmed by a completed 5-minute candle closing back to the non-losing side of entry. Position remains open.`);
-                break;
+            processedAny = true;
+            const candleCloseTime = candleTime + candleMs;
+            if ((validOpenedAt && candleCloseTime <= validOpenedAt) || candleCloseTime <= activatedAt) {
+                setup = null;
+                state.earlyReversalRetestSetup = null;
+                continue;
             }
 
-            if ((direction === 'long' && crossedAgainstLong) ||
-                (direction === 'short' && crossedAgainstShort)) {
-                const exitPrice = currentClose;
-                const riskUsd = Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
-                const grossPnl = (direction === 'long' ? exitPrice - Number(p.entry) : Number(p.entry) - exitPrice) * Number(p.quantity);
-                closePaperPosition(grossPnl / riskUsd, 'Early Reversal confirmed on a closed 5-minute candle', exitPrice);
-                return true;
+            const open = Number(candle[1]);
+            const high = Number(candle[2]);
+            const low = Number(candle[3]);
+            const close = Number(candle[4]);
+            const isBearish = close < open;
+            const isBullish = close > open;
+            let setupResolvedOnThisBar = false;
+
+            if (setup && setup.direction !== direction) {
+                setup = null;
+                state.earlyReversalRetestSetup = null;
+            }
+
+            // Even without an active warning, a completed 5m close back to the
+            // non-losing side of entry confirms recovery and disarms the feature.
+            if (p.earlyReversalActive && !setup) {
+                const recoveredToEntry = direction === 'long' ? close >= Number(p.entry) : close <= Number(p.entry);
+                if (recoveredToEntry) {
+                    p.earlyReversalActive = false;
+                    p.earlyReversalActivatedAt = 0;
+                    logEvent(`Early Reversal switched OFF: ${direction.toUpperCase()} recovery confirmed by a completed 5-minute candle closing back to the non-losing side of entry ${formatPrice(Number(p.entry))}. Position remains open; Early Reversal may reactivate only if price moves against it again before Pre-TP1 protection.`);
+                    state.earlyReversalRetestSetup = null;
+                    setup = null;
+                    break;
+                }
+            }
+
+            if (setup && candleTime > Number(setup.warningTime)) {
+                const barsAfterWarning = (Number(setup.barsAfterWarning) || 0) + 1;
+                const warningOpen = Number(setup.warningOpen);
+                const swingLevel = Number(setup.swingLevel);
+                const recoveredThroughWarning = direction === 'long' ? close >= warningOpen : close <= warningOpen;
+                const recoveredToEntry = direction === 'long' ? close >= Number(p.entry) : close <= Number(p.entry);
+                const recovered = recoveredThroughWarning || recoveredToEntry;
+                const structureBreak = direction === 'long'
+                    ? (isBearish && close < swingLevel)
+                    : (isBullish && close > swingLevel);
+
+                if (structureBreak && adverseNow) {
+                    const qty = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
+                    const pnlMetrics = updatePositionPnlMetrics(p, markPrice);
+                    const realized = Number(p.realizedPnlUsd) || 0;
+                    const floating = (direction === 'long' ? Number(markPrice) - Number(p.entry) : Number(p.entry) - Number(markPrice)) * qty;
+                    const exitPnlUsd = realized + floating;
+                    const peakPnlUsd = Math.max(0, Number(pnlMetrics.peakPnlUsd) || 0);
+                    const givebackFromPeakUsd = Math.max(0, peakPnlUsd - exitPnlUsd);
+                    const risk = Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
+                    const outcomeR = exitPnlUsd / risk;
+                    const reason = `early reversal confirmed: closed 5m candle broke ${direction === 'long' ? 'swing support' : 'swing resistance'} at ${formatPrice(swingLevel)}`;
+                    logEvent(`Early Reversal CONFIRMED: ${direction.toUpperCase()} position; completed 5m candle closed beyond the prior ${swingLookbackBars}-candle swing level ${formatPrice(swingLevel)} while the trade remained adverse. Peak PnL ${fmtUsdPnl(peakPnlUsd)}; PnL at exit ${fmtUsdPnl(exitPnlUsd)}; giveback from peak ${fmtUsdAmount(givebackFromPeakUsd)}. Closing the paper position.`);
+                    state.earlyReversalRetestSetup = null;
+                    closePaperPosition(outcomeR, reason, markPrice);
+                    return true;
+                }
+
+                if (recovered) {
+                    p.earlyReversalActive = false;
+                    p.earlyReversalActivatedAt = 0;
+                    logEvent(`Early Reversal switched OFF: ${direction.toUpperCase()} recovery confirmed by a completed 5-minute candle closing back through ${recoveredToEntry ? 'entry' : 'the warning candle open'} at ${formatPrice(recoveredToEntry ? Number(p.entry) : warningOpen)}. Position remains open; Early Reversal may reactivate only if price moves against it again before Pre-TP1 protection.`);
+                    setup = null;
+                    state.earlyReversalRetestSetup = null;
+                    setupResolvedOnThisBar = true;
+                    break;
+                } else if (barsAfterWarning >= confirmWindowBars) {
+                    logEvent(`Early Reversal warning EXPIRED: no confirmed ${direction === 'long' ? 'bearish' : 'bullish'} 5m swing break within ${confirmWindowBars} subsequent closed candles. Position remains open.`);
+                    setup = null;
+                    state.earlyReversalRetestSetup = null;
+                    setupResolvedOnThisBar = true;
+                } else {
+                    setup.barsAfterWarning = barsAfterWarning;
+                    state.earlyReversalRetestSetup = setup;
+                }
+            }
+
+            // Do not create a new warning while the position is no longer losing.
+            // Existing warnings may still resolve through confirmed recovery above.
+            if (p.earlyReversalActive && adverseNow && !setup && !setupResolvedOnThisBar && i >= swingLookbackBars) {
+                const prior = closed.slice(i - swingLookbackBars, i);
+                const priorLows = prior.map(c => Number(c[3])).filter(Number.isFinite);
+                const priorHighs = prior.map(c => Number(c[2])).filter(Number.isFinite);
+
+                if (direction === 'long' && isBearish && priorLows.length === swingLookbackBars) {
+                    const swingLevel = Math.min(...priorLows);
+                    setup = {
+                        direction,
+                        warningOpen: open,
+                        warningHigh: high,
+                        warningLow: low,
+                        swingLevel,
+                        warningTime: candleTime,
+                        barsAfterWarning: 0
+                    };
+                    state.earlyReversalRetestSetup = setup;
+                    logEvent(`Early Reversal WARNING for LONG: bearish 5m candle closed while the position is losing. No exit yet. Waiting up to ${confirmWindowBars} completed candles for a bearish close below prior swing support ${formatPrice(swingLevel)}.`);
+                } else if (direction === 'short' && isBullish && priorHighs.length === swingLookbackBars) {
+                    const swingLevel = Math.max(...priorHighs);
+                    setup = {
+                        direction,
+                        warningOpen: open,
+                        warningHigh: high,
+                        warningLow: low,
+                        swingLevel,
+                        warningTime: candleTime,
+                        barsAfterWarning: 0
+                    };
+                    state.earlyReversalRetestSetup = setup;
+                    logEvent(`Early Reversal WARNING for SHORT: bullish 5m candle closed while the position is losing. No exit yet. Waiting up to ${confirmWindowBars} completed candles for a bullish close above prior swing resistance ${formatPrice(swingLevel)}.`);
+                }
             }
         }
+
+        if (processedAny) state.earlyReversalRetestSetup = setup;
         return false;
     }
 
@@ -8175,126 +8244,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
   let liveRefreshTimer = null;
   let trackedLiveOrderId = "";
   try { trackedLiveOrderId = localStorage.getItem("gold_eci_last_live_order_id") || ""; } catch (_) {}
-  const liveSoundEnableBtn = document.getElementById("liveSoundEnableBtn");
-  const liveSoundTestBtn = document.getElementById("liveSoundTestBtn");
-  const liveSoundStatus = document.getElementById("liveSoundStatus");
-  const liveSoundVolumeInput = document.getElementById("liveSoundVolume");
-  let liveAudioContext = null;
-  let liveSoundEnabled = false;
-  let liveSoundVolume = Number(liveSoundVolumeInput?.value || 85) / 100;
-  let livePositionSoundInitialized = false;
-  let lastLivePositionOpen = false;
-  let lastLivePositionSides = [];
-
-  async function prepareLiveSoundAudio() {
-    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContextClass) throw new Error("This browser does not support Web Audio alerts.");
-    if (!liveAudioContext) liveAudioContext = new AudioContextClass();
-    if (liveAudioContext.state === "suspended") await liveAudioContext.resume();
-    if (liveAudioContext.state !== "running") throw new Error("Browser audio is not running. Check your browser sound permissions.");
-  }
-
-  function playLivePositionSound(kind) {
-    if (!liveSoundEnabled || !liveAudioContext || liveAudioContext.state !== "running" || liveSoundVolume <= 0) return;
-    const notes = kind === "open"
-      ? [{ frequency: 660, delay: 0 }, { frequency: 880, delay: 0.23 }, { frequency: 1175, delay: 0.46 }]
-      : [{ frequency: 587, delay: 0 }, { frequency: 392, delay: 0.30 }];
-    const context = liveAudioContext;
-    const peakGain = Math.max(0.001, 0.32 * liveSoundVolume);
-    notes.forEach(note => {
-      const startAt = context.currentTime + 0.035 + note.delay;
-      const oscillator = context.createOscillator();
-      const envelope = context.createGain();
-      oscillator.type = "triangle";
-      oscillator.frequency.setValueAtTime(note.frequency, startAt);
-      envelope.gain.setValueAtTime(0.0001, startAt);
-      envelope.gain.exponentialRampToValueAtTime(peakGain, startAt + 0.018);
-      envelope.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.19);
-      oscillator.connect(envelope);
-      envelope.connect(context.destination);
-      oscillator.start(startAt);
-      oscillator.stop(startAt + 0.21);
-    });
-  }
-
-  liveSoundVolumeInput?.addEventListener("input", () => {
-    liveSoundVolume = Math.max(0, Math.min(1, Number(liveSoundVolumeInput.value) / 100));
-  });
-  liveSoundEnableBtn?.addEventListener("click", async () => {
-    try {
-      if (!liveSoundEnabled) {
-        await prepareLiveSoundAudio();
-        liveSoundEnabled = true;
-        liveSoundEnableBtn.textContent = "Disable sound alerts";
-        if (liveSoundTestBtn) liveSoundTestBtn.disabled = false;
-        if (liveSoundStatus) liveSoundStatus.textContent = "Enabled · checking BingX position status";
-        // Start read-only account polling for alerts even while Live Mode is OFF.
-        // This path only fetches status; it never submits, cancels, or changes orders.
-        if (!liveRefreshTimer) {
-          try {
-            await refreshLiveAccount(false);
-            if (!liveRefreshTimer) liveRefreshTimer = setInterval(() => refreshLiveAccount(false).catch(() => {}), 12000);
-          } catch (monitorError) {
-            if (liveSoundStatus) liveSoundStatus.textContent = "Sound enabled, but BingX monitoring failed: " + (monitorError?.message || "unknown error");
-          }
-        }
-      } else {
-        liveSoundEnabled = false;
-        liveSoundEnableBtn.textContent = "Enable sound alerts";
-        if (liveSoundTestBtn) liveSoundTestBtn.disabled = true;
-        if (liveSoundStatus) liveSoundStatus.textContent = "Sound alerts OFF";
-      }
-    } catch (error) {
-      if (liveSoundStatus) liveSoundStatus.textContent = error?.message || "Could not enable browser audio.";
-    }
-  });
-  liveSoundTestBtn?.addEventListener("click", async () => {
-    try {
-      await prepareLiveSoundAudio();
-      playLivePositionSound("open");
-      window.setTimeout(() => playLivePositionSound("close"), 950);
-      if (liveSoundStatus) liveSoundStatus.textContent = "Test played · OPEN then CLOSED";
-    } catch (error) {
-      if (liveSoundStatus) liveSoundStatus.textContent = error?.message || "Sound test failed.";
-    }
-  });
-
-  function updateLivePositionSoundState(result) {
-    if (!Array.isArray(result?.positions)) return;
-    const activePositions = result.positions.filter(position => {
-      const quantity = Number(position.positionAmt ?? position.positionAmount ?? position.size ?? 0);
-      return Number.isFinite(quantity) && Math.abs(quantity) > 0;
-    });
-    const isOpen = activePositions.length > 0;
-    const sides = [...new Set(activePositions.map(position => {
-      const reportedSide = String(position.positionSide || "").toUpperCase();
-      if (reportedSide === "LONG" || reportedSide === "SHORT") return reportedSide;
-      const amount = Number(position.positionAmt ?? position.positionAmount ?? position.size ?? 0);
-      return amount < 0 ? "SHORT" : "LONG";
-    }))].sort();
-
-    if (!livePositionSoundInitialized) {
-      livePositionSoundInitialized = true;
-      lastLivePositionOpen = isOpen;
-      lastLivePositionSides = sides;
-      return;
-    }
-
-    if (!lastLivePositionOpen && isOpen) {
-      playLivePositionSound("open");
-      if (liveSoundStatus && liveSoundEnabled) liveSoundStatus.textContent = "BingX confirmed a position OPEN";
-    } else if (lastLivePositionOpen && !isOpen) {
-      playLivePositionSound("close");
-      if (liveSoundStatus && liveSoundEnabled) liveSoundStatus.textContent = "BingX confirmed the position CLOSED";
-    } else if (lastLivePositionOpen && isOpen && lastLivePositionSides.join("|") !== sides.join("|")) {
-      playLivePositionSound("close");
-      window.setTimeout(() => playLivePositionSound("open"), 700);
-      if (liveSoundStatus && liveSoundEnabled) liveSoundStatus.textContent = "BingX confirmed a position direction change";
-    }
-
-    lastLivePositionOpen = isOpen;
-    lastLivePositionSides = sides;
-  }
   liveToggle.disabled = false;
   async function submitLiveOrderForPosition(position) {
     if (!liveModeExplicitlyEnabled || !liveToggle.checked || !position) return;
@@ -8387,7 +8336,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
     return result;
   }
   function renderLiveAccountSnapshot(result) {
-    updateLivePositionSoundState(result);
     const positions = Array.isArray(result.positions) ? result.positions : [];
     const orders = Array.isArray(result.openOrders) ? result.openOrders : [];
     const positionText = positions.length ? positions.map(p => `${String(p.positionSide || (Number(p.positionAmt) < 0 ? "SHORT" : "LONG")).toUpperCase()} ${Math.abs(Number(p.positionAmt) || 0)} BTC · entry ${Number(p.avgPrice || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} · PnL ${Number(p.unrealizedProfit || 0).toFixed(2)} USDT`).join(" | ") : "No open BTC-USDT position";
@@ -8404,10 +8352,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
     try {
       const result = await reconcileLiveAccount();
       renderLiveAccountSnapshot(result);
-      if (!liveModeExplicitlyEnabled && livePositionSoundInitialized && !lastLivePositionOpen && liveRefreshTimer) {
-        clearInterval(liveRefreshTimer);
-        liveRefreshTimer = null;
-      }
       return result;
     } catch (error) {
       liveExchangeStatus.textContent = "Reconciliation failed · " + (error?.message || "unknown error");
@@ -8442,8 +8386,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
     cancelLimit: cancelLiveLimit,
     protectStop: updateLiveProtectiveStop
   };
-  function setLiveModeOff(message, kind, keepPositionMonitor = false) {
-    if (liveRefreshTimer && !keepPositionMonitor) { clearInterval(liveRefreshTimer); liveRefreshTimer = null; }
+  function setLiveModeOff(message, kind) {
+    if (liveRefreshTimer) { clearInterval(liveRefreshTimer); liveRefreshTimer = null; }
     liveToggle.checked = false;
     liveBadge.textContent = "PAPER MODE · DEFAULT";
     liveBadge.className = "trading-mode-status" + (kind ? " " + kind : "");
@@ -8548,8 +8492,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
   liveToggle.addEventListener("change", async () => {
     if (!liveToggle.checked) {
       liveModeExplicitlyEnabled = false;
-      const keepMonitoringOpenPosition = !livePositionSoundInitialized || lastLivePositionOpen;
-      setLiveModeOff("New live entries are disabled. Read-only BingX monitoring will continue until any already-open position is confirmed closed.", undefined, keepMonitoringOpenPosition);
+      setLiveModeOff("New live entries are disabled. Any existing BingX position remains open and must be managed or closed in BingX.");
       return;
     }
     const ready = await checkLiveReadiness();
