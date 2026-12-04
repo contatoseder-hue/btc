@@ -6820,15 +6820,16 @@ setInterval(refreshMultiTimeframePanel, 60000);
         const length = 10;
         if (!p) return false;
 
-        // Preserve the established lifecycle: Pre-TP1 protection and TP1 take
-        // precedence, and Early Reversal stays disabled for the rest of the trade.
-        if (p.hitTP1 || p.profitProtectionActive || p.earlyReversalPermanentlyOff) {
+        // Early Reversal remains available after Pre-TP1 protection activates.
+        // TP1 ends Early Reversal for the runner; before TP1, a confirmed adverse
+        // 5-minute DEMA(10) cross exits the paper position at the candle close.
+        if (p.hitTP1 || p.earlyReversalPermanentlyOff) {
             if (!p.earlyReversalPermanentlyOff) {
                 p.earlyReversalPermanentlyOff = true;
                 p.earlyReversalActive = false;
                 p.earlyReversalActivatedAt = 0;
                 state.earlyReversalRetestSetup = null;
-                logEvent(`Early Reversal switched OFF permanently for this ${p.direction.toUpperCase()} position because ${p.hitTP1 ? 'TP1' : 'Pre-TP1 protection'} activated. Profit protection now controls the exit.`);
+                logEvent(`Early Reversal switched OFF permanently for this ${p.direction.toUpperCase()} position because TP1 activated. The runner's existing breakeven stop controls the exit.`);
             }
             return false;
         }
