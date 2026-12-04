@@ -2082,7 +2082,7 @@ a{color:#68dfff!important}
                 <div id="marketPriceLabel" class="label">
                     <span id="marketPriceLabelText">BingX Gold Live Price</span>
                     <span id="marketPriceLive" class="live-indicator" style="margin-left:8px;">
-                        <img class="live-signal-gif" src="https://cdn3.emoji.gg/emojis/8218-alert.gif" alt="Live signal" width="20" height="20">
+                        <img class="live-signal-gif" src="assets/scanning.gif" alt="Live signal" width="20" height="20">
                         <span>LIVE</span>
                     </span>
                 </div>
@@ -2194,6 +2194,21 @@ a{color:#68dfff!important}
         <div id="liveExchangePosition" class="small">Position: —</div>
         <div id="liveExchangeOrders" class="small">Open orders: —</div>
         <div id="liveExchangeLastChecked" class="small">Last checked: —</div>
+        <div id="livePositionAudioControls" style="margin-top:12px;padding:10px;border:1px solid var(--border-color, #334155);border-radius:9px">
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap">
+            <strong style="font-size:13px">Live position sound alerts</strong>
+            <span id="liveSoundStatus" class="small" style="margin:0">Sound alerts OFF · enable in this browser</span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <button id="liveSoundEnableBtn" type="button" style="width:auto;flex:1 1 150px;margin:0">Enable sound alerts</button>
+            <button id="liveSoundTestBtn" type="button" disabled style="width:auto;flex:1 1 120px;margin:0">Test sounds</button>
+            <label for="liveSoundVolume" style="display:flex;align-items:center;gap:7px;font-size:12px;color:#aab7c4">
+              Volume
+              <input id="liveSoundVolume" type="range" min="0" max="100" step="5" value="85" style="width:115px;padding:0;accent-color:#22c55e">
+            </label>
+          </div>
+          <div class="small" style="margin-top:7px">OPEN: three rising beeps · CLOSED: two descending tones. Alerts require a confirmed BingX position change.</div>
+        </div>
         <button id="refreshLiveAccount" type="button">Refresh BingX status</button>
       </div>
     </section>
@@ -3531,7 +3546,7 @@ async function fetchCurrentPrice() {
         if (requestMarket === "GOLD") { const capPrice = document.getElementById("terminalMarketCapValue"); if (capPrice) capPrice.textContent = `$${(currentPrice / 1000).toFixed(2)}K`; }
         const marketPriceLive = document.getElementById("marketPriceLive");
         if (marketPriceLive) {
-            marketPriceLive.innerHTML = `<img class="live-signal-gif" src="https://cdn3.emoji.gg/emojis/8218-alert.gif" alt="Live signal" width="20" height="20"><span>LIVE • ${getMarketPriceSourceBadge(requestMarket)}</span>`;
+            marketPriceLive.innerHTML = `<img class="live-signal-gif" src="assets/scanning.gif" alt="Live signal" width="20" height="20"><span>LIVE • ${getMarketPriceSourceBadge(requestMarket)}</span>`;
             marketPriceLive.style.color = "#22c55e";
         }
         const market = getMarketConfig();
@@ -3551,7 +3566,7 @@ async function fetchCurrentPrice() {
                 if (capPrice) capPrice.textContent = `$${(currentPrice / 1000).toFixed(2)}K`;
                 const marketPriceLive = document.getElementById("marketPriceLive");
                 if (marketPriceLive) {
-                    marketPriceLive.innerHTML = '<img class="live-signal-gif" src="https://cdn3.emoji.gg/emojis/8218-alert.gif" alt="Live signal" width="20" height="20"><span>LIVE • BINANCE SPOT PAXG/USDT (DIRECT FALLBACK)</span>';
+                    marketPriceLive.innerHTML = '<img class="live-signal-gif" src="assets/scanning.gif" alt="Live signal" width="20" height="20"><span>LIVE • BINANCE SPOT PAXG/USDT (DIRECT FALLBACK)</span>';
                     marketPriceLive.style.color = "#22c55e";
                 }
                 const priceLine = document.getElementById("priceLine");
@@ -8248,6 +8263,116 @@ setInterval(refreshMultiTimeframePanel, 60000);
   let liveRefreshTimer = null;
   let trackedLiveOrderId = "";
   try { trackedLiveOrderId = localStorage.getItem("gold_eci_last_live_order_id") || ""; } catch (_) {}
+  const liveSoundEnableBtn = document.getElementById("liveSoundEnableBtn");
+  const liveSoundTestBtn = document.getElementById("liveSoundTestBtn");
+  const liveSoundStatus = document.getElementById("liveSoundStatus");
+  const liveSoundVolumeInput = document.getElementById("liveSoundVolume");
+  let liveAudioContext = null;
+  let liveSoundEnabled = false;
+  let liveSoundVolume = Number(liveSoundVolumeInput?.value || 85) / 100;
+  let livePositionSoundInitialized = false;
+  let lastLivePositionOpen = false;
+  let lastLivePositionSides = [];
+
+  async function prepareLiveSoundAudio() {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) throw new Error("This browser does not support Web Audio alerts.");
+    if (!liveAudioContext) liveAudioContext = new AudioContextClass();
+    if (liveAudioContext.state === "suspended") await liveAudioContext.resume();
+    if (liveAudioContext.state !== "running") throw new Error("Browser audio is not running. Check your browser sound permissions.");
+  }
+
+  function playLivePositionSound(kind) {
+    if (!liveSoundEnabled || !liveAudioContext || liveAudioContext.state !== "running" || liveSoundVolume <= 0) return;
+    const notes = kind === "open"
+      ? [{ frequency: 660, delay: 0 }, { frequency: 880, delay: 0.23 }, { frequency: 1175, delay: 0.46 }]
+      : [{ frequency: 587, delay: 0 }, { frequency: 392, delay: 0.30 }];
+    const context = liveAudioContext;
+    const peakGain = Math.max(0.001, 0.32 * liveSoundVolume);
+    notes.forEach(note => {
+      const startAt = context.currentTime + 0.035 + note.delay;
+      const oscillator = context.createOscillator();
+      const envelope = context.createGain();
+      oscillator.type = "triangle";
+      oscillator.frequency.setValueAtTime(note.frequency, startAt);
+      envelope.gain.setValueAtTime(0.0001, startAt);
+      envelope.gain.exponentialRampToValueAtTime(peakGain, startAt + 0.018);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, startAt + 0.19);
+      oscillator.connect(envelope);
+      envelope.connect(context.destination);
+      oscillator.start(startAt);
+      oscillator.stop(startAt + 0.21);
+    });
+  }
+
+  liveSoundVolumeInput?.addEventListener("input", () => {
+    liveSoundVolume = Math.max(0, Math.min(1, Number(liveSoundVolumeInput.value) / 100));
+  });
+  liveSoundEnableBtn?.addEventListener("click", async () => {
+    try {
+      if (!liveSoundEnabled) {
+        await prepareLiveSoundAudio();
+        liveSoundEnabled = true;
+        liveSoundEnableBtn.textContent = "Disable sound alerts";
+        if (liveSoundTestBtn) liveSoundTestBtn.disabled = false;
+        if (liveSoundStatus) liveSoundStatus.textContent = "Enabled · listening for confirmed BingX position changes";
+      } else {
+        liveSoundEnabled = false;
+        liveSoundEnableBtn.textContent = "Enable sound alerts";
+        if (liveSoundTestBtn) liveSoundTestBtn.disabled = true;
+        if (liveSoundStatus) liveSoundStatus.textContent = "Sound alerts OFF";
+      }
+    } catch (error) {
+      if (liveSoundStatus) liveSoundStatus.textContent = error?.message || "Could not enable browser audio.";
+    }
+  });
+  liveSoundTestBtn?.addEventListener("click", async () => {
+    try {
+      await prepareLiveSoundAudio();
+      playLivePositionSound("open");
+      window.setTimeout(() => playLivePositionSound("close"), 950);
+      if (liveSoundStatus) liveSoundStatus.textContent = "Test played · OPEN then CLOSED";
+    } catch (error) {
+      if (liveSoundStatus) liveSoundStatus.textContent = error?.message || "Sound test failed.";
+    }
+  });
+
+  function updateLivePositionSoundState(result) {
+    if (!Array.isArray(result?.positions)) return;
+    const activePositions = result.positions.filter(position => {
+      const quantity = Number(position.positionAmt ?? position.positionAmount ?? position.size ?? 0);
+      return Number.isFinite(quantity) && Math.abs(quantity) > 0;
+    });
+    const isOpen = activePositions.length > 0;
+    const sides = [...new Set(activePositions.map(position => {
+      const reportedSide = String(position.positionSide || "").toUpperCase();
+      if (reportedSide === "LONG" || reportedSide === "SHORT") return reportedSide;
+      const amount = Number(position.positionAmt ?? position.positionAmount ?? position.size ?? 0);
+      return amount < 0 ? "SHORT" : "LONG";
+    }))].sort();
+
+    if (!livePositionSoundInitialized) {
+      livePositionSoundInitialized = true;
+      lastLivePositionOpen = isOpen;
+      lastLivePositionSides = sides;
+      return;
+    }
+
+    if (!lastLivePositionOpen && isOpen) {
+      playLivePositionSound("open");
+      if (liveSoundStatus && liveSoundEnabled) liveSoundStatus.textContent = "BingX confirmed a position OPEN";
+    } else if (lastLivePositionOpen && !isOpen) {
+      playLivePositionSound("close");
+      if (liveSoundStatus && liveSoundEnabled) liveSoundStatus.textContent = "BingX confirmed the position CLOSED";
+    } else if (lastLivePositionOpen && isOpen && lastLivePositionSides.join("|") !== sides.join("|")) {
+      playLivePositionSound("close");
+      window.setTimeout(() => playLivePositionSound("open"), 700);
+      if (liveSoundStatus && liveSoundEnabled) liveSoundStatus.textContent = "BingX confirmed a position direction change";
+    }
+
+    lastLivePositionOpen = isOpen;
+    lastLivePositionSides = sides;
+  }
   liveToggle.disabled = false;
   async function submitLiveOrderForPosition(position) {
     if (!liveModeExplicitlyEnabled || !liveToggle.checked || !position) return;
@@ -8340,6 +8465,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
     return result;
   }
   function renderLiveAccountSnapshot(result) {
+    updateLivePositionSoundState(result);
     const positions = Array.isArray(result.positions) ? result.positions : [];
     const orders = Array.isArray(result.openOrders) ? result.openOrders : [];
     const positionText = positions.length ? positions.map(p => `${String(p.positionSide || (Number(p.positionAmt) < 0 ? "SHORT" : "LONG")).toUpperCase()} ${Math.abs(Number(p.positionAmt) || 0)} BTC · entry ${Number(p.avgPrice || 0).toLocaleString(undefined, { maximumFractionDigits: 2 })} · PnL ${Number(p.unrealizedProfit || 0).toFixed(2)} USDT`).join(" | ") : "No open BTC-USDT position";
@@ -8356,6 +8482,10 @@ setInterval(refreshMultiTimeframePanel, 60000);
     try {
       const result = await reconcileLiveAccount();
       renderLiveAccountSnapshot(result);
+      if (!liveModeExplicitlyEnabled && livePositionSoundInitialized && !lastLivePositionOpen && liveRefreshTimer) {
+        clearInterval(liveRefreshTimer);
+        liveRefreshTimer = null;
+      }
       return result;
     } catch (error) {
       liveExchangeStatus.textContent = "Reconciliation failed · " + (error?.message || "unknown error");
@@ -8390,8 +8520,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
     cancelLimit: cancelLiveLimit,
     protectStop: updateLiveProtectiveStop
   };
-  function setLiveModeOff(message, kind) {
-    if (liveRefreshTimer) { clearInterval(liveRefreshTimer); liveRefreshTimer = null; }
+  function setLiveModeOff(message, kind, keepPositionMonitor = false) {
+    if (liveRefreshTimer && !keepPositionMonitor) { clearInterval(liveRefreshTimer); liveRefreshTimer = null; }
     liveToggle.checked = false;
     liveBadge.textContent = "PAPER MODE · DEFAULT";
     liveBadge.className = "trading-mode-status" + (kind ? " " + kind : "");
@@ -8496,7 +8626,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
   liveToggle.addEventListener("change", async () => {
     if (!liveToggle.checked) {
       liveModeExplicitlyEnabled = false;
-      setLiveModeOff("New live entries are disabled. Any existing BingX position remains open and must be managed or closed in BingX.");
+      const keepMonitoringOpenPosition = !livePositionSoundInitialized || lastLivePositionOpen;
+      setLiveModeOff("New live entries are disabled. Read-only BingX monitoring will continue until any already-open position is confirmed closed.", undefined, keepMonitoringOpenPosition);
       return;
     }
     const ready = await checkLiveReadiness();
