@@ -6817,13 +6817,11 @@ setInterval(refreshMultiTimeframePanel, 60000);
         const p = state.position;
         const bars = state.positionReversalCandles;
         const candleMs = 5 * 60 * 1000;
-        const confirmWindowBars = 3;
-        const swingLookbackBars = 3;
+        const length = 10;
         if (!p) return false;
 
-        // Pre-TP1 protection and TP1 take priority over Early Reversal for the
-        // remainder of this position. This flag is stored on the position so a
-        // refresh cannot accidentally re-enable Early Reversal mid-trade.
+        // Preserve the established lifecycle: Pre-TP1 protection and TP1 take
+        // precedence, and Early Reversal stays disabled for the rest of the trade.
         if (p.hitTP1 || p.profitProtectionActive || p.earlyReversalPermanentlyOff) {
             if (!p.earlyReversalPermanentlyOff) {
                 p.earlyReversalPermanentlyOff = true;
@@ -6845,159 +6843,72 @@ setInterval(refreshMultiTimeframePanel, 60000);
         const direction = p.direction;
         const adverseNow = direction === 'long' ? markPrice < Number(p.entry) : markPrice > Number(p.entry);
         if (!p.earlyReversalActive) {
-            // Arm only once the live mark is on the losing side of entry. Start
-            // the confirmation clock now so older candles cannot close the trade.
             if (!adverseNow) return false;
             p.earlyReversalActive = true;
             p.earlyReversalActivatedAt = Date.now();
             state.earlyReversalRetestSetup = null;
-            logEvent(`Early Reversal switched ON for ${direction.toUpperCase()}: current price is moving against the open position. Waiting for the existing confirmed 5-minute swing-break setup.`);
+            logEvent(`Early Reversal switched ON for ${direction.toUpperCase()}: price is moving against the open position. Monitoring confirmed 5-minute candles for the configured reversal signal.`);
         }
 
-        if (!Array.isArray(bars) || bars.length < swingLookbackBars + 1) return false;
+        if (!Array.isArray(bars) || bars.length < length * 2 + 2) return false;
         const closed = bars.filter(c => c && c[6] !== true &&
             Number.isFinite(Number(c[0])) && Number.isFinite(Number(c[1])) &&
             Number.isFinite(Number(c[2])) && Number.isFinite(Number(c[3])) &&
             Number.isFinite(Number(c[4])))
             .sort((a, b) => Number(a[0]) - Number(b[0]));
-        if (closed.length < swingLookbackBars + 1) return false;
+        if (closed.length < length * 2 + 2) return false;
 
-        const openedAt = p.openedAt instanceof Date
-            ? p.openedAt.getTime()
-            : new Date(p.openedAt || 0).getTime();
+        // Standard DEMA(10): 2 × EMA(close, 10) − EMA(EMA(close, 10), 10).
+        const alpha = 2 / (length + 1);
+        const ema1 = [];
+        const ema2 = [];
+        const dema = [];
+        for (let i = 0; i < closed.length; i++) {
+            const close = Number(closed[i][4]);
+            ema1[i] = i === 0 ? close : alpha * close + (1 - alpha) * ema1[i - 1];
+            ema2[i] = i === 0 ? ema1[i] : alpha * ema1[i] + (1 - alpha) * ema2[i - 1];
+            dema[i] = 2 * ema1[i] - ema2[i];
+        }
+
+        const openedAt = p.openedAt instanceof Date ? p.openedAt.getTime() : new Date(p.openedAt || 0).getTime();
         const validOpenedAt = Number.isFinite(openedAt) && openedAt > 0 ? openedAt : 0;
         const activatedAt = Number(p.earlyReversalActivatedAt) || Date.now();
-        let setup = state.earlyReversalRetestSetup;
-        let processedAny = false;
 
-        // Process newly completed candles in order. Only candles closed after
-        // both entry and activation are eligible for this Early Reversal cycle.
-        for (let i = 0; i < closed.length; i++) {
+        // Process each completed candle only once. The cross must occur after
+        // entry and after Early Reversal activates, preventing stale signals.
+        for (let i = 1; i < closed.length; i++) {
             const candle = closed[i];
             const candleTime = Number(candle[0]);
             if (candleTime <= Number(state.lastEarlyReversalCandleTime || 0)) continue;
-
             state.lastEarlyReversalCandleTime = candleTime;
-            processedAny = true;
-            const candleCloseTime = candleTime + candleMs;
-            if ((validOpenedAt && candleCloseTime <= validOpenedAt) || candleCloseTime <= activatedAt) {
-                setup = null;
-                state.earlyReversalRetestSetup = null;
-                continue;
+
+            const closeTime = candleTime + candleMs;
+            if ((validOpenedAt && closeTime <= validOpenedAt) || closeTime <= activatedAt) continue;
+
+            const previousClose = Number(closed[i - 1][4]);
+            const currentClose = Number(candle[4]);
+            const crossedAgainstLong = previousClose >= dema[i - 1] && currentClose < dema[i];
+            const crossedAgainstShort = previousClose <= dema[i - 1] && currentClose > dema[i];
+
+            // A completed candle back through entry cancels the adverse phase,
+            // matching the previous Early Reversal recovery behavior.
+            const recoveredToEntry = direction === 'long' ? currentClose >= Number(p.entry) : currentClose <= Number(p.entry);
+            if (recoveredToEntry) {
+                p.earlyReversalActive = false;
+                p.earlyReversalActivatedAt = 0;
+                logEvent(`Early Reversal switched OFF: ${direction.toUpperCase()} recovery confirmed by a completed 5-minute candle closing back to the non-losing side of entry. Position remains open.`);
+                break;
             }
 
-            const open = Number(candle[1]);
-            const high = Number(candle[2]);
-            const low = Number(candle[3]);
-            const close = Number(candle[4]);
-            const isBearish = close < open;
-            const isBullish = close > open;
-            let setupResolvedOnThisBar = false;
-
-            if (setup && setup.direction !== direction) {
-                setup = null;
-                state.earlyReversalRetestSetup = null;
-            }
-
-            // Even without an active warning, a completed 5m close back to the
-            // non-losing side of entry confirms recovery and disarms the feature.
-            if (p.earlyReversalActive && !setup) {
-                const recoveredToEntry = direction === 'long' ? close >= Number(p.entry) : close <= Number(p.entry);
-                if (recoveredToEntry) {
-                    p.earlyReversalActive = false;
-                    p.earlyReversalActivatedAt = 0;
-                    logEvent(`Early Reversal switched OFF: ${direction.toUpperCase()} recovery confirmed by a completed 5-minute candle closing back to the non-losing side of entry ${formatPrice(Number(p.entry))}. Position remains open; Early Reversal may reactivate only if price moves against it again before Pre-TP1 protection.`);
-                    state.earlyReversalRetestSetup = null;
-                    setup = null;
-                    break;
-                }
-            }
-
-            if (setup && candleTime > Number(setup.warningTime)) {
-                const barsAfterWarning = (Number(setup.barsAfterWarning) || 0) + 1;
-                const warningOpen = Number(setup.warningOpen);
-                const swingLevel = Number(setup.swingLevel);
-                const recoveredThroughWarning = direction === 'long' ? close >= warningOpen : close <= warningOpen;
-                const recoveredToEntry = direction === 'long' ? close >= Number(p.entry) : close <= Number(p.entry);
-                const recovered = recoveredThroughWarning || recoveredToEntry;
-                const structureBreak = direction === 'long'
-                    ? (isBearish && close < swingLevel)
-                    : (isBullish && close > swingLevel);
-
-                if (structureBreak && adverseNow) {
-                    const qty = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
-                    const pnlMetrics = updatePositionPnlMetrics(p, markPrice);
-                    const realized = Number(p.realizedPnlUsd) || 0;
-                    const floating = (direction === 'long' ? Number(markPrice) - Number(p.entry) : Number(p.entry) - Number(markPrice)) * qty;
-                    const exitPnlUsd = realized + floating;
-                    const peakPnlUsd = Math.max(0, Number(pnlMetrics.peakPnlUsd) || 0);
-                    const givebackFromPeakUsd = Math.max(0, peakPnlUsd - exitPnlUsd);
-                    const risk = Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
-                    const outcomeR = exitPnlUsd / risk;
-                    const reason = `early reversal confirmed: closed 5m candle broke ${direction === 'long' ? 'swing support' : 'swing resistance'} at ${formatPrice(swingLevel)}`;
-                    logEvent(`Early Reversal CONFIRMED: ${direction.toUpperCase()} position; completed 5m candle closed beyond the prior ${swingLookbackBars}-candle swing level ${formatPrice(swingLevel)} while the trade remained adverse. Peak PnL ${fmtUsdPnl(peakPnlUsd)}; PnL at exit ${fmtUsdPnl(exitPnlUsd)}; giveback from peak ${fmtUsdAmount(givebackFromPeakUsd)}. Closing the paper position.`);
-                    state.earlyReversalRetestSetup = null;
-                    closePaperPosition(outcomeR, reason, markPrice);
-                    return true;
-                }
-
-                if (recovered) {
-                    p.earlyReversalActive = false;
-                    p.earlyReversalActivatedAt = 0;
-                    logEvent(`Early Reversal switched OFF: ${direction.toUpperCase()} recovery confirmed by a completed 5-minute candle closing back through ${recoveredToEntry ? 'entry' : 'the warning candle open'} at ${formatPrice(recoveredToEntry ? Number(p.entry) : warningOpen)}. Position remains open; Early Reversal may reactivate only if price moves against it again before Pre-TP1 protection.`);
-                    setup = null;
-                    state.earlyReversalRetestSetup = null;
-                    setupResolvedOnThisBar = true;
-                    break;
-                } else if (barsAfterWarning >= confirmWindowBars) {
-                    logEvent(`Early Reversal warning EXPIRED: no confirmed ${direction === 'long' ? 'bearish' : 'bullish'} 5m swing break within ${confirmWindowBars} subsequent closed candles. Position remains open.`);
-                    setup = null;
-                    state.earlyReversalRetestSetup = null;
-                    setupResolvedOnThisBar = true;
-                } else {
-                    setup.barsAfterWarning = barsAfterWarning;
-                    state.earlyReversalRetestSetup = setup;
-                }
-            }
-
-            // Do not create a new warning while the position is no longer losing.
-            // Existing warnings may still resolve through confirmed recovery above.
-            if (p.earlyReversalActive && adverseNow && !setup && !setupResolvedOnThisBar && i >= swingLookbackBars) {
-                const prior = closed.slice(i - swingLookbackBars, i);
-                const priorLows = prior.map(c => Number(c[3])).filter(Number.isFinite);
-                const priorHighs = prior.map(c => Number(c[2])).filter(Number.isFinite);
-
-                if (direction === 'long' && isBearish && priorLows.length === swingLookbackBars) {
-                    const swingLevel = Math.min(...priorLows);
-                    setup = {
-                        direction,
-                        warningOpen: open,
-                        warningHigh: high,
-                        warningLow: low,
-                        swingLevel,
-                        warningTime: candleTime,
-                        barsAfterWarning: 0
-                    };
-                    state.earlyReversalRetestSetup = setup;
-                    logEvent(`Early Reversal WARNING for LONG: bearish 5m candle closed while the position is losing. No exit yet. Waiting up to ${confirmWindowBars} completed candles for a bearish close below prior swing support ${formatPrice(swingLevel)}.`);
-                } else if (direction === 'short' && isBullish && priorHighs.length === swingLookbackBars) {
-                    const swingLevel = Math.max(...priorHighs);
-                    setup = {
-                        direction,
-                        warningOpen: open,
-                        warningHigh: high,
-                        warningLow: low,
-                        swingLevel,
-                        warningTime: candleTime,
-                        barsAfterWarning: 0
-                    };
-                    state.earlyReversalRetestSetup = setup;
-                    logEvent(`Early Reversal WARNING for SHORT: bullish 5m candle closed while the position is losing. No exit yet. Waiting up to ${confirmWindowBars} completed candles for a bullish close above prior swing resistance ${formatPrice(swingLevel)}.`);
-                }
+            if ((direction === 'long' && crossedAgainstLong) ||
+                (direction === 'short' && crossedAgainstShort)) {
+                const exitPrice = currentClose;
+                const riskUsd = Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
+                const grossPnl = (direction === 'long' ? exitPrice - Number(p.entry) : Number(p.entry) - exitPrice) * Number(p.quantity);
+                closePaperPosition(grossPnl / riskUsd, 'Early Reversal confirmed on a closed 5-minute candle', exitPrice);
+                return true;
             }
         }
-
-        if (processedAny) state.earlyReversalRetestSetup = setup;
         return false;
     }
 
