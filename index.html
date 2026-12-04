@@ -8315,7 +8315,17 @@ setInterval(refreshMultiTimeframePanel, 60000);
         liveSoundEnabled = true;
         liveSoundEnableBtn.textContent = "Disable sound alerts";
         if (liveSoundTestBtn) liveSoundTestBtn.disabled = false;
-        if (liveSoundStatus) liveSoundStatus.textContent = "Enabled · listening for confirmed BingX position changes";
+        if (liveSoundStatus) liveSoundStatus.textContent = "Enabled · checking BingX position status";
+        // Start read-only account polling for alerts even while Live Mode is OFF.
+        // This path only fetches status; it never submits, cancels, or changes orders.
+        if (!liveRefreshTimer) {
+          try {
+            await refreshLiveAccount(false);
+            if (!liveRefreshTimer) liveRefreshTimer = setInterval(() => refreshLiveAccount(false).catch(() => {}), 12000);
+          } catch (monitorError) {
+            if (liveSoundStatus) liveSoundStatus.textContent = "Sound enabled, but BingX monitoring failed: " + (monitorError?.message || "unknown error");
+          }
+        }
       } else {
         liveSoundEnabled = false;
         liveSoundEnableBtn.textContent = "Enable sound alerts";
