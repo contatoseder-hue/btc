@@ -2238,7 +2238,7 @@ a{color:#68dfff!important}
         <div class="demo-limit-controls" id="demoRobotEarlyReversalControls">
             <label class="demo-limit-toggle" for="demoRobotEarlyReversal">
                 <input id="demoRobotEarlyReversal" type="checkbox" checked>
-                <span><strong>Early Reversal Protection · PAPER TEST</strong><small>An opposing closed 5-minute candle creates a warning, not an exit. Close only after a later completed 5-minute candle breaks the preceding 3-candle swing level in the reversal direction. Cancel the warning if price closes back through the warning candle open. The warning expires after 3 subsequent closed candles. Paper-only; does not reverse automatically.</small></span>
+                <span><strong>Early Reversal Protection · PAPER TEST</strong><small>Uses the ECI lines on closed 5-minute candles. A confirmed close below the orange/red SHORT line exits a LONG and may open a paper SHORT; a confirmed close above the blue LONG line exits a SHORT and may open a paper LONG. Crosses that recover before candle close are ignored. Opposite entries remain paper-only and use the existing stop-loss and target management.</small></span>
             </label>
             <div class="demo-limit-note">The original stop loss remains active. This is a paper-only exit rule and does not send or manage live exchange orders.</div>
         </div>
@@ -6488,8 +6488,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
             setMessage('Entry price is unavailable; no demo entry recorded.');
             return false;
         }
-        const hourlyGuard = options.manualAdvanced
-            ? { blocked: false, reason: 'advanced manual entry override' }
+        const hourlyGuard = (options.manualAdvanced || options.eciReversal)
+            ? { blocked: false, reason: options.eciReversal ? 'confirmed ECI 5m reversal' : 'advanced manual entry override' }
             : checkHourlyPullbackRejection(direction, entryPrice, state.structureClosed, state.hourlyClosed, market);
         if (hourlyGuard.blocked) {
             setMessage(`ENTRY FILTER: ${hourlyGuard.reason}`);
@@ -6583,7 +6583,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
             profitProtectionStop: null,
             openedAt: new Date(),
             level: level.price,
-            entryMode: options.manualAdvanced ? 'advanced_manual_limit' : (isLimitFill ? 'paper_limit' : 'confirmed_rejection'),
+            entryMode: options.eciReversal ? 'eci_reversal' : (options.manualAdvanced ? 'advanced_manual_limit' : (isLimitFill ? 'paper_limit' : 'confirmed_rejection')),
             confirmTime: confirmCandle?.[0] || Date.now()
         };
         state.position = position;
@@ -6595,7 +6595,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
         // explicitly enabled, this same qualified BTC setup is also submitted
         // through the authenticated Worker; a live rejection never mutates the
         // paper position or paper trade accounting.
-        if (!options.manualAdvanced && market === 'BTC' && window.goldEciLiveMode && window.goldEciLiveMode.isEnabled()) {
+        if (!options.manualAdvanced && !options.eciReversal && market === 'BTC' && window.goldEciLiveMode && window.goldEciLiveMode.isEnabled()) {
             window.goldEciLiveMode.submit(position).catch(error => {
                 const liveStatus = document.getElementById('liveExchangeStatus');
                 if (liveStatus) liveStatus.textContent = 'Live order failed · ' + (error?.message || 'Worker request failed');
@@ -6721,144 +6721,118 @@ setInterval(refreshMultiTimeframePanel, 60000);
         const p = state.position;
         const bars = state.positionReversalCandles;
         const candleMs = 5 * 60 * 1000;
-        const confirmWindowBars = 3;
-        const swingLookbackBars = 3;
-        if (!state.earlyReversalProtection || !p || !Array.isArray(bars) || bars.length < swingLookbackBars + 1) return false;
+
+        if (!state.earlyReversalProtection || !p || !Array.isArray(bars) || bars.length < eciP + eciQ + 5) return false;
 
         const closed = bars.filter(c => c && c[6] !== true &&
             Number.isFinite(Number(c[0])) && Number.isFinite(Number(c[1])) &&
             Number.isFinite(Number(c[2])) && Number.isFinite(Number(c[3])) &&
             Number.isFinite(Number(c[4])))
             .sort((a, b) => Number(a[0]) - Number(b[0]));
-        if (closed.length < swingLookbackBars + 1) return false;
 
-        const openedAt = p.openedAt instanceof Date
+        if (closed.length < eciP + eciQ + 5) return false;
+
+        const openedAtValue = p.openedAt instanceof Date
             ? p.openedAt.getTime()
             : new Date(p.openedAt || 0).getTime();
-        const validOpenedAt = Number.isFinite(openedAt) && openedAt > 0 ? openedAt : 0;
+        const openedAt = Number.isFinite(openedAtValue) && openedAtValue > 0 ? openedAtValue : 0;
         const direction = p.direction;
-        let setup = state.earlyReversalRetestSetup;
-        let processedAny = false;
 
-        // Process every newly completed 5m candle in order. This prevents a delayed
-        // polling cycle from skipping a confirmation candle and avoids using bars
-        // that were already fully closed before this position was opened.
+        // ECI reversal direction is fixed to 5m, independent of other dashboard panels.
+        // Process newly closed candles in chronological order; ignore candles that
+        // closed before the position opened and ignore the developing candle.
         for (let i = 0; i < closed.length; i++) {
             const candle = closed[i];
             const candleTime = Number(candle[0]);
+
             if (candleTime <= Number(state.lastEarlyReversalCandleTime || 0)) continue;
-
             state.lastEarlyReversalCandleTime = candleTime;
-            processedAny = true;
 
-            // A bar is eligible when it closed after the position was opened.
-            if (validOpenedAt && candleTime + candleMs <= validOpenedAt) {
-                setup = null;
-                state.earlyReversalRetestSetup = null;
-                continue;
-            }
+            if (openedAt && candleTime + candleMs <= openedAt) continue;
 
-            const open = Number(candle[1]);
-            const high = Number(candle[2]);
-            const low = Number(candle[3]);
-            const close = Number(candle[4]);
-            const isBearish = close < open;
-            const isBullish = close > open;
-            let setupResolvedOnThisBar = false;
+            const eci = calculateECI(closed.slice(0, i + 1));
+            if (!eci || !eci.previous || !eci.last || Number(eci.last.time) !== candleTime) continue;
 
-            if (setup && setup.direction !== direction) {
-                setup = null;
-                state.earlyReversalRetestSetup = null;
-            }
+            const previous = eci.previous;
+            const last = eci.last;
 
-            if (setup && candleTime > Number(setup.warningTime)) {
-                const barsAfterWarning = (Number(setup.barsAfterWarning) || 0) + 1;
-                const warningOpen = Number(setup.warningOpen);
-                const swingLevel = Number(setup.swingLevel);
-                let recovered = false;
-                let structureBreak = false;
+            // In this dashboard, stopLong is the orange/red SHORT line and
+            // stopShort is the blue LONG line. Both tests require a closed-candle cross.
+            const confirmedShort =
+                Number(previous.close) >= Number(previous.stopLong) &&
+                Number(last.close) < Number(last.stopLong);
 
-                if (direction === 'long') {
-                    // A long is protected against a genuine bearish structure break.
-                    recovered = close >= warningOpen;
-                    structureBreak = isBearish && close < swingLevel;
-                } else if (direction === 'short') {
-                    // A short is protected against a genuine bullish structure break.
-                    recovered = close <= warningOpen;
-                    structureBreak = isBullish && close > swingLevel;
-                }
+            const confirmedLong =
+                Number(previous.close) <= Number(previous.stopShort) &&
+                Number(last.close) > Number(last.stopShort);
 
-                if (structureBreak) {
-                    const qty = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
-                    const pnlMetrics = updatePositionPnlMetrics(p, markPrice);
-                    const realized = Number(p.realizedPnlUsd) || 0;
-                    const floating = (direction === 'long' ? Number(markPrice) - Number(p.entry) : Number(p.entry) - Number(markPrice)) * qty;
-                    const exitPnlUsd = realized + floating;
-                    const peakPnlUsd = Math.max(0, Number(pnlMetrics.peakPnlUsd) || 0);
-                    const givebackFromPeakUsd = Math.max(0, peakPnlUsd - exitPnlUsd);
-                    const risk = Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
-                    const outcomeR = exitPnlUsd / risk;
-                    const reason = `early reversal confirmed: closed 5m candle broke ${direction === 'long' ? 'swing support' : 'swing resistance'} at ${formatPrice(swingLevel)}`;
-                    logEvent(`Early Reversal CONFIRMED: ${direction.toUpperCase()} position; completed 5m candle closed beyond the prior ${swingLookbackBars}-candle swing level ${formatPrice(swingLevel)}. Peak PnL ${fmtUsdPnl(peakPnlUsd)}; PnL at exit ${fmtUsdPnl(exitPnlUsd)}; giveback from peak ${fmtUsdAmount(givebackFromPeakUsd)}. Closing the paper position.`);
-                    state.earlyReversalRetestSetup = null;
-                    closePaperPosition(outcomeR, reason, markPrice);
-                    return true;
-                }
+            const reverseToShort = direction === 'long' && confirmedShort;
+            const reverseToLong = direction === 'short' && confirmedLong;
+            if (!reverseToShort && !reverseToLong) continue;
 
-                if (recovered) {
-                    logEvent(`Early Reversal warning CANCELLED: ${direction.toUpperCase()} price recovered through the warning candle open ${formatPrice(warningOpen)}. Position remains open.`);
-                    setup = null;
-                    state.earlyReversalRetestSetup = null;
-                    setupResolvedOnThisBar = true;
-                } else if (barsAfterWarning >= confirmWindowBars) {
-                    logEvent(`Early Reversal warning EXPIRED: no confirmed ${direction === 'long' ? 'bearish' : 'bullish'} 5m swing break within ${confirmWindowBars} subsequent closed candles. Position remains open.`);
-                    setup = null;
-                    state.earlyReversalRetestSetup = null;
-                    setupResolvedOnThisBar = true;
+            const exitPrice = Number(last.close);
+            if (!Number.isFinite(exitPrice) || exitPrice <= 0) continue;
+
+            const nextDirection = reverseToShort ? 'short' : 'long';
+            const crossedLine = reverseToShort ? Number(last.stopLong) : Number(last.stopShort);
+            const lineName = reverseToShort ? 'orange/red SHORT line' : 'blue LONG line';
+
+            const qty = Number.isFinite(Number(p.remainingQuantity))
+                ? Number(p.remainingQuantity)
+                : Number(p.quantity);
+            const pnlMetrics = updatePositionPnlMetrics(p, exitPrice);
+            const realized = Number(p.realizedPnlUsd) || 0;
+            const floating = (direction === 'long'
+                ? exitPrice - Number(p.entry)
+                : Number(p.entry) - exitPrice) * qty;
+            const exitPnlUsd = realized + floating;
+            const risk = Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
+            const outcomeR = exitPnlUsd / risk;
+            const peakPnlUsd = Math.max(0, Number(pnlMetrics.peakPnlUsd) || 0);
+            const givebackFromPeakUsd = Math.max(0, peakPnlUsd - exitPnlUsd);
+
+            const reason = `ECI 5m reversal confirmed: ${direction.toUpperCase()} exit after a closed candle crossed the ${lineName} at ${formatPrice(crossedLine)}`;
+            logEvent(`ECI REVERSAL CONFIRMED: closing PAPER ${direction.toUpperCase()} at the completed 5m candle close ${formatPrice(exitPrice)}. Crossed ${lineName} at ${formatPrice(crossedLine)}. Exit PnL ${fmtUsdPnl(exitPnlUsd)}; peak PnL ${fmtUsdPnl(peakPnlUsd)}; giveback ${fmtUsdAmount(givebackFromPeakUsd)}.`);
+
+            const market = p.market;
+            closePaperPosition(outcomeR, reason, exitPrice);
+
+            // Opposite entries remain paper-only. They pass through the existing
+            // stop calculation, sizing, chase check and target management.
+            if (state.autoEntry) {
+                const atrValues = calculateATR(closed.slice(0, i + 1), eciP);
+                const atr = Array.isArray(atrValues) && Number.isFinite(Number(atrValues[i]))
+                    ? Number(atrValues[i])
+                    : 0;
+                const level = {
+                    price: crossedLine,
+                    type: nextDirection === 'short' ? 'resistance' : 'support'
+                };
+                const tolerance = exitPrice * 0.00025;
+
+                const opened = openPaperPosition(
+                    nextDirection,
+                    level,
+                    candle,
+                    atr,
+                    tolerance,
+                    exitPrice,
+                    market,
+                    { eciReversal: true, mode: 'eci_reversal' }
+                );
+
+                if (opened) {
+                    logEvent(`ECI PAPER REVERSAL: opened ${nextDirection.toUpperCase()} at ${formatPrice(exitPrice)} after the confirmed 5m crossover. Existing paper stop-loss and TP management remain active.`);
                 } else {
-                    setup.barsAfterWarning = barsAfterWarning;
-                    state.earlyReversalRetestSetup = setup;
+                    logEvent(`ECI reversal exit completed. Opposite PAPER ${nextDirection.toUpperCase()} entry was rejected by an existing entry safety check; no chasing.`);
                 }
+            } else {
+                logEvent('ECI reversal exit completed. Opposite entry skipped because Auto Entry is OFF.');
             }
 
-            // The first opposing candle is only an alert. Record the prior 3-candle
-            // swing boundary and wait for a later CLOSE beyond that level.
-            if (!setup && !setupResolvedOnThisBar && i >= swingLookbackBars) {
-                const prior = closed.slice(i - swingLookbackBars, i);
-                const priorLows = prior.map(c => Number(c[3])).filter(Number.isFinite);
-                const priorHighs = prior.map(c => Number(c[2])).filter(Number.isFinite);
-
-                if (direction === 'long' && isBearish && priorLows.length === swingLookbackBars) {
-                    const swingLevel = Math.min(...priorLows);
-                    setup = {
-                        direction,
-                        warningOpen: open,
-                        warningHigh: high,
-                        warningLow: low,
-                        swingLevel,
-                        warningTime: candleTime,
-                        barsAfterWarning: 0
-                    };
-                    state.earlyReversalRetestSetup = setup;
-                    logEvent(`Early Reversal WARNING for LONG: bearish 5m candle closed. No exit yet. Waiting up to ${confirmWindowBars} completed candles for a bearish close below prior swing support ${formatPrice(swingLevel)}.`);
-                } else if (direction === 'short' && isBullish && priorHighs.length === swingLookbackBars) {
-                    const swingLevel = Math.max(...priorHighs);
-                    setup = {
-                        direction,
-                        warningOpen: open,
-                        warningHigh: high,
-                        warningLow: low,
-                        swingLevel,
-                        warningTime: candleTime,
-                        barsAfterWarning: 0
-                    };
-                    state.earlyReversalRetestSetup = setup;
-                    logEvent(`Early Reversal WARNING for SHORT: bullish 5m candle closed. No exit yet. Waiting up to ${confirmWindowBars} completed candles for a bullish close above prior swing resistance ${formatPrice(swingLevel)}.`);
-                }
-            }
+            return true;
         }
 
-        if (processedAny) state.earlyReversalRetestSetup = setup;
         return false;
     }
 
@@ -7846,8 +7820,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
             }
             logEvent(`Early Reversal Protection ${state.earlyReversalProtection ? 'enabled' : 'disabled'} for paper trades.`);
             setMessage(state.earlyReversalProtection
-                ? 'Early Reversal Protection ON: an opposing 5m candle is only a warning. A later completed candle must break the prior 3-candle swing level; recovery cancels the warning. The original stop remains active.'
-                : 'Early Reversal Protection OFF. No early-reversal exits will be triggered; existing stop-loss and take-profit rules remain unchanged.');
+                ? 'ECI Reversal ON: only a closed 5m candle crossing the opposite ECI line triggers an exit. A cross that recovers before candle close is ignored. Opposite entries are paper-only and require Auto Entry to be ON.'
+                : 'ECI Reversal OFF. No ECI-line reversal exits or opposite paper entries will be triggered; existing stop-loss and take-profit rules remain unchanged.');
             savePersistentState();
             renderUi();
         });
