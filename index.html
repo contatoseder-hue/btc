@@ -6509,17 +6509,27 @@ setInterval(refreshMultiTimeframePanel, 60000);
             return false;
         }
 
+        const lastTwoClosed15m = Array.isArray(state.structureClosed)
+            ? state.structureClosed.slice(-2)
+            : [];
+        if (lastTwoClosed15m.length < 2) {
+            setMessage('Waiting for two fully closed 15-minute candles before placing the stop. No demo entry recorded.');
+            logEvent('No entry: two fully closed 15-minute candles are required to calculate the initial stop.');
+            return false;
+        }
+        const closed15mHighs = lastTwoClosed15m.map(c => Number(c[2]));
+        const closed15mLows = lastTwoClosed15m.map(c => Number(c[3]));
+        if (closed15mHighs.some(v => !Number.isFinite(v)) || closed15mLows.some(v => !Number.isFinite(v))) {
+            setMessage('The last two closed 15-minute candles have invalid high/low data. No demo entry recorded.');
+            logEvent('No entry: invalid high/low values in the last two closed 15-minute candles.');
+            return false;
+        }
         const buffer = Math.max((Number.isFinite(atr) ? atr : 0) * 0.25, entryPrice * 0.00004);
-        const structuralStop = direction === 'long'
-            ? Math.min(level.price, confirmCandle[3]) - buffer
-            : Math.max(level.price, confirmCandle[2]) + buffer;
-        const dashboardStop = Number(scalpStop);
-        const dashboardStopValid = Number.isFinite(dashboardStop) &&
-            (direction === 'long' ? dashboardStop < entryPrice : dashboardStop > entryPrice);
-        // Use the wider of the structural stop and the dashboard ECI stop when valid.
-        const stop = dashboardStopValid
-            ? (direction === 'long' ? Math.min(structuralStop, dashboardStop) : Math.max(structuralStop, dashboardStop))
-            : structuralStop;
+        // Ignore the currently developing 15-minute candle. Anchor the stop beyond
+        // the full range of the two most recent fully closed 15-minute candles.
+        const stop = direction === 'long'
+            ? Math.min(...closed15mLows) - buffer
+            : Math.max(...closed15mHighs) + buffer;
         const risk = direction === 'long' ? entryPrice - stop : stop - entryPrice;
         if (!Number.isFinite(risk) || risk <= 0) {
             setMessage('Stop placement is invalid for this setup. No demo entry recorded.');
