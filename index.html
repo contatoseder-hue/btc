@@ -4614,7 +4614,7 @@ async function fetchDirectBtcCandlePayload(frame) {
 // A brief cache reduces duplicate calls without making the chart meaningfully stale.
 const mtfHistoryInFlight = new Map();
 const mtfHistoryCache = new Map();
-const MTF_HISTORY_CACHE_MS = 5000;
+const MTF_HISTORY_CACHE_MS = 10000;
 
 async function fetchMtfCandleHistory(marketCode, frame) {
     const cacheKey = `${marketCode}|${frame.interval}`;
