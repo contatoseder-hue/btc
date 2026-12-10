@@ -2320,8 +2320,8 @@ a{color:#68dfff!important}
         <div id="demoRobotHistorySummary" class="demo-history-status">History will be saved automatically in this browser.</div>
         <div class="demo-history-wrap">
             <table class="demo-history-table">
-                <thead><tr><th>Closed</th><th>Market</th><th>Side</th><th>Entry</th><th>Exit</th><th>Entry Notional</th><th>Leverage Model</th><th>Result</th><th>Net PnL</th><th>Reason</th></tr></thead>
-                <tbody id="demoRobotHistoryBody"><tr><td colspan="10" class="demo-history-empty">No closed demo trades recorded yet.</td></tr></tbody>
+                <thead><tr><th>Closed</th><th>Market</th><th>Side</th><th>Entry</th><th>Exit</th><th>Entry Notional</th><th>Leverage Model</th><th>Result</th><th>Net PnL</th><th>Targets Hit</th><th>Reason</th></tr></thead>
+                <tbody id="demoRobotHistoryBody"><tr><td colspan="11" class="demo-history-empty">No closed demo trades recorded yet.</td></tr></tbody>
             </table>
         </div>
         <div class="demo-robot-footnote">
@@ -5890,6 +5890,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     pnlMetricsLastSavedAt: Number(p.pnlMetricsLastSavedAt) || 0,
                     peakPnlAt: Number(p.peakPnlAt) || null,
                     riskUsd: Number(p.riskUsd) || DEMO_RISK_USD,
+                    targetsHit: Array.isArray(p.targetsHit) ? p.targetsHit : [],
                     hitTP1: Boolean(p.hitTP1),
                     hitTP3: Boolean(p.hitTP3),
                     hitTP4: Boolean(p.hitTP4),
@@ -5953,7 +5954,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
         if (!trades.length) {
             const row = document.createElement('tr');
             const cell = document.createElement('td');
-            cell.colSpan = 10;
+            cell.colSpan = 11;
             cell.className = 'demo-history-empty';
             cell.textContent = 'No closed demo trades recorded yet.';
             row.append(cell);
@@ -5973,6 +5974,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     '10× (paper model)',
                     fmtR(Number(trade.outcomeR)),
                     fmtUsdPnl(Number(trade.cashPnlUsd)),
+                    Array.isArray(trade.targetsHit) && trade.targetsHit.length ? trade.targetsHit.map(t => `${t.target} @ ${formatPrice(Number(t.price))}`).join(' | ') : 'No targets recorded',
                     String(trade.reason || '')
                 ];
                 values.forEach((value, index) => {
@@ -6573,6 +6575,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
             tp2: entryPrice + sign * risk * 3,
             tp3: entryPrice * (direction === 'long' ? 1.0045 : 0.9955),
             tp4: entryPrice * (direction === 'long' ? 1.0052 : 0.9948),
+            targetsHit: [],
             hitTP1: false,
             hitTP3: false,
             hitTP4: false,
@@ -6654,6 +6657,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
             notionalExposureAtEntry: Number(p.notionalExposureAtEntry) || Math.abs(Number(p.entry) * Number(p.quantity)),
             leverageModel: 'not_applied',
             reason: historyReason,
+            targetsHit: Array.isArray(p.targetsHit) ? p.targetsHit.slice() : [],
             openedAt: p.openedAt,
             closedAt: new Date()
         };
@@ -6865,6 +6869,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
         const tp1Hit = p.direction === 'long' ? markPrice >= p.tp1 : markPrice <= p.tp1;
         if (!p.hitTP1 && tp1Hit) {
             p.hitTP1 = true;
+            p.targetsHit = Array.isArray(p.targetsHit) ? p.targetsHit : [];
+            p.targetsHit.push({ target: 'TP1', price: p.tp1, time: new Date().toISOString(), closedFractionOfOriginal: 0.5 });
             p.realizedR = 1; // Half of the simulated position exits at +2R.
             p.realizedPnlUsd = p.riskUsd; // 50% closed at +2R books +1R of the initial cash risk.
             p.remainingQuantity = p.quantity / 2;
@@ -6915,6 +6921,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
             p.remainingQuantity = Math.max(0, qtyLeft - qtyToClose);
             p[flag] = true;
             p[flag + 'Price'] = target;
+            p.targetsHit = Array.isArray(p.targetsHit) ? p.targetsHit : [];
+            p.targetsHit.push({ target: label.split(' ')[0], price: target, time: new Date().toISOString(), quantityClosed: qtyToClose, realizedPnlUsd: pnl });
             logEvent(`${label} reached at ${formatPrice(target)}: closed half of the remaining paper quantity; realized PnL ${fmtUsdPnl(pnl)}.`);
         };
 
@@ -6926,6 +6934,9 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 const qtyLeft = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
                 const remainingPnl = (p.direction === 'long' ? p.tp2 - p.entry : p.entry - p.tp2) * qtyLeft;
                 const totalPnl = (Number(p.realizedPnlUsd) || 0) + remainingPnl;
+                p.targetsHit = Array.isArray(p.targetsHit) ? p.targetsHit : [];
+                p.targetsHit.push({ target: 'TP2', price: p.tp2, time: new Date().toISOString(), quantityClosed: qtyLeft, realizedPnlUsd: remainingPnl });
+                logEvent(`TP2 reached at ${formatPrice(p.tp2)}: final remaining paper quantity closed; realized PnL ${fmtUsdPnl(remainingPnl)}.`);
                 closePaperPosition(totalPnl / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD), 'TP2 reached; final remaining quantity closed', p.tp2);
                 return;
             }
@@ -7642,7 +7653,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
             renderUi();
             return;
         }
-        const headers = ['Closed At', 'Market', 'Direction', 'Entry', 'Exit', 'Entry Notional USD', 'Leverage Model', 'Result R', 'Net PnL USD', 'Reason'];
+        const headers = ['Closed At', 'Market', 'Direction', 'Entry', 'Exit', 'Entry Notional USD', 'Leverage Model', 'Result R', 'Net PnL USD', 'Targets Hit', 'Reason'];
         const csvCell = value => `"${String(value ?? '').replace(/"/g, '""')}"`;
         const rows = state.closedTrades.map(trade => [
             parseDate(trade.closedAt).toISOString(),
@@ -7654,6 +7665,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
             '10× (paper model)',
             Number(trade.outcomeR) || 0,
             Number(trade.cashPnlUsd) || 0,
+            Array.isArray(trade.targetsHit) ? trade.targetsHit.map(t => `${t.target} @ ${Number(t.price)}`).join(' | ') : '',
             String(trade.reason || '')
         ]);
         const csv = [headers, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
