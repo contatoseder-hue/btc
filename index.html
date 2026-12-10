@@ -2056,6 +2056,7 @@ a{color:#68dfff!important}
                 <div id="tp2Status" class="target-hit">&nbsp;</div>
             </div>
 
+
             <div class="stat">
                 <div class="label">
                     Trend Status
@@ -2208,7 +2209,9 @@ a{color:#68dfff!important}
                 <div class="demo-position-stat"><div class="demo-position-stat-label">Simulated Quantity</div><div id="demoPositionQty" class="demo-position-stat-value">—</div></div>
                 <div class="demo-position-stat"><div class="demo-position-stat-label">Active Stop Loss</div><div id="demoPositionStop" class="demo-position-stat-value">—</div></div>
                 <div class="demo-position-stat"><div class="demo-position-stat-label">Take Profit 1</div><div id="demoPositionTp1" class="demo-position-stat-value">—</div></div>
-                <div class="demo-position-stat"><div class="demo-position-stat-label">Take Profit 2</div><div id="demoPositionTp2" class="demo-position-stat-value">—</div></div>
+                <div class="demo-position-stat"><div class="demo-position-stat-label">Take Profit 2 (final)</div><div id="demoPositionTp2" class="demo-position-stat-value">—</div></div>
+                <div class="demo-position-stat"><div class="demo-position-stat-label">Take Profit 3 (0.45%)</div><div id="demoPositionTp3" class="demo-position-stat-value">—</div></div>
+                <div class="demo-position-stat"><div class="demo-position-stat-label">Take Profit 4 (0.52%)</div><div id="demoPositionTp4" class="demo-position-stat-value">—</div></div>
                 <div class="demo-position-stat"><div class="demo-position-stat-label">Leverage Used</div><div id="demoPositionLeverage" class="demo-position-stat-value demo-leverage-note">10× paper leverage</div></div>
                 <div class="demo-position-stat"><div class="demo-position-stat-label">Notional Exposure (remaining)</div><div id="demoPositionNotional" class="demo-position-stat-value">—</div></div>
                 <div class="demo-position-stat"><div class="demo-position-stat-label">Peak Trade PnL</div><div id="demoPositionPeakPnl" class="demo-position-stat-value">—</div></div>
@@ -2322,7 +2325,7 @@ a{color:#68dfff!important}
             </table>
         </div>
         <div class="demo-robot-footnote">
-            Standard mode: ECI direction must match the 1-minute WMA trend, then a closed 1-minute rejection candle confirms the 15-minute swing level. BTC entries near the previous closed 1-hour high/low also require a recent 15-minute pullback and a closed 15-minute rejection/continuation candle. Optional Paper Limit Entry mode skips the rejection-candle requirement and simulates a limit at the nearest confirmed support/resistance (or a nearby manual override); it is higher risk and expires after 30 minutes. Support/resistance stays fixed as price moves, changing only if crossed/invalidated or replaced by a newer confirmed, closer swing. Demo sizing uses the configured margin allocation × 10 leverage for paper trades. Maximum initial stop risk is shown as a warning threshold and does not reduce paper quantity; actual risk can exceed it. Estimated margin is not an exchange simulation and liquidation is not modeled. USD PnL is an estimate and excludes fees, spread, slippage and instrument-specific contract sizing. TP1 is 2R; 50% exits there and the remaining 50% targets 3R, with the stop moved to entry after TP1. State, pending setup/order, levels, open position and trade history are saved locally and an active robot resumes on refresh. JavaScript cannot monitor trades while the browser/page is closed; it resumes only when the dashboard is open again. BTC open-position mark and floating PnL use a public mark-price WebSocket when available; entry decisions still require closed candles. Other market marks continue to use the existing polling feed. Paper trading only; no exchange orders are sent. Custom assets are not enabled in this test.
+            Standard mode: ECI direction must match the 1-minute WMA trend, then a closed 1-minute rejection candle confirms the 15-minute swing level. BTC entries near the previous closed 1-hour high/low also require a recent 15-minute pullback and a closed 15-minute rejection/continuation candle. Optional Paper Limit Entry mode skips the rejection-candle requirement and simulates a limit at the nearest confirmed support/resistance (or a nearby manual override); it is higher risk and expires after 30 minutes. Support/resistance stays fixed as price moves, changing only if crossed/invalidated or replaced by a newer confirmed, closer swing. Demo sizing uses the configured margin allocation × 10 leverage for paper trades. Maximum initial stop risk is shown as a warning threshold and does not reduce paper quantity; actual risk can exceed it. Estimated margin is not an exchange simulation and liquidation is not modeled. USD PnL is an estimate and excludes fees, spread, slippage and instrument-specific contract sizing. TP1 remains at 2R and closes 50%, moving the stop to entry. TP3 at +0.45% and TP4 at +0.52% of entry each close half of the remaining quantity; TP2 at 3R closes the final remainder. These additional percentage targets are independent of candle structure and apply to paper position management only. State, pending setup/order, levels, open position and trade history are saved locally and an active robot resumes on refresh. JavaScript cannot monitor trades while the browser/page is closed; it resumes only when the dashboard is open again. BTC open-position mark and floating PnL use a public mark-price WebSocket when available; entry decisions still require closed candles. Other market marks continue to use the existing polling feed. Paper trading only; no exchange orders are sent. Custom assets are not enabled in this test.
         </div>
     </div>
 
@@ -5879,6 +5882,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     initialStop: Number(p.initialStop),
                     quantity: Number(p.quantity),
                     remainingQuantity: Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity),
+                    tp3: Number(p.tp3) > 0 ? Number(p.tp3) : Number(p.entry) * (p.direction === 'long' ? 1.0045 : 0.9955),
+                    tp4: Number(p.tp4) > 0 ? Number(p.tp4) : Number(p.entry) * (p.direction === 'long' ? 1.0052 : 0.9948),
                     realizedPnlUsd: Number(p.realizedPnlUsd) || 0,
                     peakTotalPnlUsd: Number.isFinite(Number(p.peakTotalPnlUsd)) ? Math.max(0, Number(p.peakTotalPnlUsd)) : 0,
                     pnlMetricsTrackingInitialized: p.pnlMetricsTrackingInitialized === true,
@@ -5886,6 +5891,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     peakPnlAt: Number(p.peakPnlAt) || null,
                     riskUsd: Number(p.riskUsd) || DEMO_RISK_USD,
                     hitTP1: Boolean(p.hitTP1),
+                    hitTP3: Boolean(p.hitTP3),
+                    hitTP4: Boolean(p.hitTP4),
                     profitProtectionActive: Boolean(p.profitProtectionActive),
                     profitProtectionStop: Number(p.profitProtectionStop) > 0 ? Number(p.profitProtectionStop) : null
                 };
@@ -6254,6 +6261,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 if ($('demoPositionStop')) $('demoPositionStop').textContent = formatPrice(p.activeStop);
                 if ($('demoPositionTp1')) $('demoPositionTp1').textContent = p.hitTP1 ? 'HIT ✓' : formatPrice(p.tp1);
                 if ($('demoPositionTp2')) $('demoPositionTp2').textContent = formatPrice(p.tp2);
+                if ($('demoPositionTp3')) $('demoPositionTp3').textContent = p.hitTP3 ? 'HIT ✓' : formatPrice(p.tp3);
+                if ($('demoPositionTp4')) $('demoPositionTp4').textContent = p.hitTP4 ? 'HIT ✓' : formatPrice(p.tp4);
                 if ($('demoPositionLeverage')) $('demoPositionLeverage').textContent = '10× (paper model)';
                 if ($('demoPositionNotional')) $('demoPositionNotional').textContent = fmtUsdPnl(Math.abs(mark * remainingQty)).replace(/^\+/, '');
                 const peakPnlEl = $('demoPositionPeakPnl');
@@ -6562,7 +6571,11 @@ setInterval(refreshMultiTimeframePanel, 60000);
             peakPnlAt: Date.now(),
             tp1: entryPrice + sign * risk * 2,
             tp2: entryPrice + sign * risk * 3,
+            tp3: entryPrice * (direction === 'long' ? 1.0045 : 0.9955),
+            tp4: entryPrice * (direction === 'long' ? 1.0052 : 0.9948),
             hitTP1: false,
+            hitTP3: false,
+            hitTP4: false,
             realizedR: 0,
             profitProtectionActive: false,
             profitProtectionStop: null,
@@ -6597,7 +6610,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
             : (isLimitFill
                 ? `Paper ${direction.toUpperCase()} limit filled at ${formatPrice(entryPrice)}. Monitoring simulated stop and targets.`
                 : `Paper ${direction.toUpperCase()} opened after confirmation at ${formatPrice(entryPrice)}. Monitoring simulated stop and targets.`));
-        logEvent(`${marketName(market)} PAPER ${direction.toUpperCase()} ${options.manualAdvanced ? 'ADVANCED MANUAL 1M LIMIT FILLED' : (isLimitFill ? 'LIMIT FILLED' : 'confirmation entry')} at ${formatPrice(entryPrice)}; margin-based sizing $${allocationMarginUsd.toFixed(2)} × 10 = $${targetNotionalUsd.toFixed(2)} target notional, quantity ${fmtQuantity(quantity)}, estimated initial stop risk $${actualRiskUsd.toFixed(2)} (configured warning threshold $${riskCapUsd.toFixed(2)})${riskCapExceeded ? ' — WARNING: STOP RISK EXCEEDS CONFIGURED MAXIMUM' : ''}, SL ${formatPrice(stop)}, TP1 ${formatPrice(position.tp1)}, TP2 ${formatPrice(position.tp2)}.${options.manualAdvanced ? ' PAPER ONLY; no live order submitted.' : ''}`);
+        logEvent(`${marketName(market)} PAPER ${direction.toUpperCase()} ${options.manualAdvanced ? 'ADVANCED MANUAL 1M LIMIT FILLED' : (isLimitFill ? 'LIMIT FILLED' : 'confirmation entry')} at ${formatPrice(entryPrice)}; margin-based sizing $${allocationMarginUsd.toFixed(2)} × 10 = $${targetNotionalUsd.toFixed(2)} target notional, quantity ${fmtQuantity(quantity)}, estimated initial stop risk $${actualRiskUsd.toFixed(2)} (configured warning threshold $${riskCapUsd.toFixed(2)})${riskCapExceeded ? ' — WARNING: STOP RISK EXCEEDS CONFIGURED MAXIMUM' : ''}, SL ${formatPrice(stop)}, TP1 ${formatPrice(position.tp1)}, TP3 ${formatPrice(position.tp3)}, TP4 ${formatPrice(position.tp4)}, TP2 final ${formatPrice(position.tp2)}.${options.manualAdvanced ? ' PAPER ONLY; no live order submitted.' : ''}`);
         if (riskCapExceeded) {
             setMessage(`PAPER POSITION OPEN. Risk warning: estimated initial stop loss $${actualRiskUsd.toFixed(2)} exceeds your configured maximum $${riskCapUsd.toFixed(2)}. Margin-based sizing is enabled; quantity was not reduced.`);
         }
@@ -6837,8 +6850,11 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 const riskUsd = Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
                 closePaperPosition(grossPnl / riskUsd, 'pre-TP1 fee-covering profit stop reached', stopFill);
             } else {
-                const outcome = p.hitTP1 ? p.realizedR : -1;
-                const reason = p.hitTP1 ? 'runner stopped at breakeven after TP1' : 'initial stop reached';
+                const qtyLeft = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
+                const realized = Number(p.realizedPnlUsd) || 0;
+                const remainingPnl = (p.direction === 'long' ? markPrice - p.entry : p.entry - markPrice) * qtyLeft;
+                const outcome = (realized + remainingPnl) / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
+                const reason = p.hitTP1 ? 'remaining position stopped after TP1/partial targets' : 'initial stop reached';
                 closePaperPosition(outcome, reason, markPrice);
             }
             return;
@@ -6887,9 +6903,32 @@ setInterval(refreshMultiTimeframePanel, 60000);
             }
         }
 
-        const tp2Hit = p.direction === 'long' ? markPrice >= p.tp2 : markPrice <= p.tp2;
-        if (p.hitTP1 && tp2Hit) {
-            closePaperPosition(2.5, 'TP2 reached after TP1', markPrice);
+        // Fixed percentage partial targets are independent of candle structure.
+        // Each closes half of the quantity still open at the target price.
+        const favorable = (target) => p.direction === 'long' ? markPrice >= target : markPrice <= target;
+        const closePartialAtTarget = (target, flag, label) => {
+            if (p[flag] || !favorable(target)) return;
+            const qtyLeft = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
+            const qtyToClose = qtyLeft / 2;
+            const pnl = (p.direction === 'long' ? target - p.entry : p.entry - target) * qtyToClose;
+            p.realizedPnlUsd = (Number(p.realizedPnlUsd) || 0) + pnl;
+            p.remainingQuantity = Math.max(0, qtyLeft - qtyToClose);
+            p[flag] = true;
+            p[flag + 'Price'] = target;
+            logEvent(`${label} reached at ${formatPrice(target)}: closed half of the remaining paper quantity; realized PnL ${fmtUsdPnl(pnl)}.`);
+        };
+
+        if (p.hitTP1) {
+            closePartialAtTarget(p.tp3, 'hitTP3', 'TP3 (+0.45%)');
+            closePartialAtTarget(p.tp4, 'hitTP4', 'TP4 (+0.52%)');
+            const tp2Hit = favorable(p.tp2);
+            if (tp2Hit) {
+                const qtyLeft = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
+                const remainingPnl = (p.direction === 'long' ? p.tp2 - p.entry : p.entry - p.tp2) * qtyLeft;
+                const totalPnl = (Number(p.realizedPnlUsd) || 0) + remainingPnl;
+                closePaperPosition(totalPnl / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD), 'TP2 reached; final remaining quantity closed', p.tp2);
+                return;
+            }
         }
     }
 
