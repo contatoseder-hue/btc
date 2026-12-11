@@ -2209,9 +2209,9 @@ a{color:#68dfff!important}
                 <div class="demo-position-stat"><div class="demo-position-stat-label">Simulated Quantity</div><div id="demoPositionQty" class="demo-position-stat-value">—</div></div>
                 <div class="demo-position-stat"><div class="demo-position-stat-label">Active Stop Loss</div><div id="demoPositionStop" class="demo-position-stat-value">—</div></div>
                 <div class="demo-position-stat"><div class="demo-position-stat-label">Take Profit 1</div><div id="demoPositionTp1" class="demo-position-stat-value">—</div></div>
-                <div class="demo-position-stat"><div class="demo-position-stat-label">Take Profit 2 (final)</div><div id="demoPositionTp2" class="demo-position-stat-value">—</div></div>
-                <div class="demo-position-stat"><div class="demo-position-stat-label">Take Profit 3 (0.45%)</div><div id="demoPositionTp3" class="demo-position-stat-value">—</div></div>
-                <div class="demo-position-stat"><div class="demo-position-stat-label">Take Profit 4 (0.52%)</div><div id="demoPositionTp4" class="demo-position-stat-value">—</div></div>
+                <div class="demo-position-stat"><div class="demo-position-stat-label">Take Profit 2 (0.45%)</div><div id="demoPositionTp2" class="demo-position-stat-value">—</div></div>
+                <div class="demo-position-stat"><div class="demo-position-stat-label">Take Profit 3 (0.52%)</div><div id="demoPositionTp3" class="demo-position-stat-value">—</div></div>
+                <div class="demo-position-stat"><div class="demo-position-stat-label">Take Profit 4 (final)</div><div id="demoPositionTp4" class="demo-position-stat-value">—</div></div>
                 <div class="demo-position-stat"><div class="demo-position-stat-label">Leverage Used</div><div id="demoPositionLeverage" class="demo-position-stat-value demo-leverage-note">10× paper leverage</div></div>
                 <div class="demo-position-stat"><div class="demo-position-stat-label">Notional Exposure (remaining)</div><div id="demoPositionNotional" class="demo-position-stat-value">—</div></div>
                 <div class="demo-position-stat"><div class="demo-position-stat-label">Peak Trade PnL</div><div id="demoPositionPeakPnl" class="demo-position-stat-value">—</div></div>
@@ -5882,8 +5882,9 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     initialStop: Number(p.initialStop),
                     quantity: Number(p.quantity),
                     remainingQuantity: Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity),
-                    tp3: Number(p.tp3) > 0 ? Number(p.tp3) : Number(p.entry) * (p.direction === 'long' ? 1.0045 : 0.9955),
-                    tp4: Number(p.tp4) > 0 ? Number(p.tp4) : Number(p.entry) * (p.direction === 'long' ? 1.0052 : 0.9948),
+                    tp2: Number(p.tp2) > 0 ? Number(p.tp2) : Number(p.entry) * (p.direction === 'long' ? 1.0045 : 0.9955),
+                    tp3: Number(p.tp3) > 0 ? Number(p.tp3) : Number(p.entry) * (p.direction === 'long' ? 1.0052 : 0.9948),
+                    tp4: Number(p.tp4) > 0 ? Number(p.tp4) : Number(p.entry) + (p.direction === 'long' ? 1 : -1) * (Number(p.riskUsd) || DEMO_RISK_USD) * 3 / Math.max(1e-9, Number(p.quantity) || 1),
                     realizedPnlUsd: Number(p.realizedPnlUsd) || 0,
                     peakTotalPnlUsd: Number.isFinite(Number(p.peakTotalPnlUsd)) ? Math.max(0, Number(p.peakTotalPnlUsd)) : 0,
                     pnlMetricsTrackingInitialized: p.pnlMetricsTrackingInitialized === true,
@@ -5892,6 +5893,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     riskUsd: Number(p.riskUsd) || DEMO_RISK_USD,
                     targetsHit: Array.isArray(p.targetsHit) ? p.targetsHit : [],
                     hitTP1: Boolean(p.hitTP1),
+                    hitTP2: Boolean(p.hitTP2),
                     hitTP3: Boolean(p.hitTP3),
                     hitTP4: Boolean(p.hitTP4),
                     profitProtectionActive: Boolean(p.profitProtectionActive),
@@ -6262,7 +6264,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 if ($('demoPositionQty')) $('demoPositionQty').textContent = fmtQuantity(remainingQty) + (p.hitTP1 ? ' left' : '');
                 if ($('demoPositionStop')) $('demoPositionStop').textContent = formatPrice(p.activeStop);
                 if ($('demoPositionTp1')) $('demoPositionTp1').textContent = p.hitTP1 ? 'HIT ✓' : formatPrice(p.tp1);
-                if ($('demoPositionTp2')) $('demoPositionTp2').textContent = formatPrice(p.tp2);
+                if ($('demoPositionTp2')) $('demoPositionTp2').textContent = p.hitTP2 ? 'HIT ✓' : formatPrice(p.tp2);
                 if ($('demoPositionTp3')) $('demoPositionTp3').textContent = p.hitTP3 ? 'HIT ✓' : formatPrice(p.tp3);
                 if ($('demoPositionTp4')) $('demoPositionTp4').textContent = p.hitTP4 ? 'HIT ✓' : formatPrice(p.tp4);
                 if ($('demoPositionLeverage')) $('demoPositionLeverage').textContent = '10× (paper model)';
@@ -6576,11 +6578,12 @@ setInterval(refreshMultiTimeframePanel, 60000);
             tp1: market === 'GOLD'
                 ? entryPrice + sign * 5
                 : entryPrice + sign * risk * 2,
-            tp2: entryPrice + sign * risk * 3,
-            tp3: entryPrice * (direction === 'long' ? 1.0045 : 0.9955),
-            tp4: entryPrice * (direction === 'long' ? 1.0052 : 0.9948),
+            tp2: entryPrice * (direction === 'long' ? 1.0045 : 0.9955),
+            tp3: entryPrice * (direction === 'long' ? 1.0052 : 0.9948),
+            tp4: entryPrice + sign * risk * 3,
             targetsHit: [],
             hitTP1: false,
+            hitTP2: false,
             hitTP3: false,
             hitTP4: false,
             realizedR: 0,
@@ -6609,7 +6612,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
         state.positionStructureClosed = Array.isArray(state.structureClosed) ? state.structureClosed.slice() : [];
         state.lastPositionStructureFetch = 0; // refresh from the position market at the next cycle
         if (options.manualAdvanced) {
-            setAdvancedManualResult('filled', { market, direction, price: entryPrice, markPrice: entryPrice, message: `FILLED at ${formatPrice(entryPrice)}. A PAPER ${direction.toUpperCase()} position is open and is now managed by the existing stop-loss, TP1/TP2 and enabled protections.` });
+            setAdvancedManualResult('filled', { market, direction, price: entryPrice, markPrice: entryPrice, message: `FILLED at ${formatPrice(entryPrice)}. A PAPER ${direction.toUpperCase()} position is open and is now managed by the existing stop-loss, TP1–TP4 and enabled protections.` });
         }
         state.pending = null;
         setMessage(options.manualAdvanced
@@ -6942,19 +6945,19 @@ setInterval(refreshMultiTimeframePanel, 60000);
         };
 
         if (p.hitTP1) {
-            closePartialAtTarget(p.tp3, 'hitTP3', 'TP3 (+0.45%)');
-            closePartialAtTarget(p.tp4, 'hitTP4', 'TP4 (+0.52%)');
-            const tp2Hit = favorable(p.tp2);
-            if (tp2Hit) {
+            closePartialAtTarget(p.tp2, 'hitTP2', 'TP2 (+0.45%)');
+            closePartialAtTarget(p.tp3, 'hitTP3', 'TP3 (+0.52%)');
+            const tp4Hit = favorable(p.tp4);
+            if (tp4Hit) {
                 const qtyLeft = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
                 // The simulated fill is the observed mark, not a copied target price.
                 // This keeps the history and PnL consistent when polling jumps past a target.
                 const remainingPnl = (p.direction === 'long' ? markPrice - p.entry : p.entry - markPrice) * qtyLeft;
                 const totalPnl = (Number(p.realizedPnlUsd) || 0) + remainingPnl;
                 p.targetsHit = Array.isArray(p.targetsHit) ? p.targetsHit : [];
-                p.targetsHit.push({ target: 'TP2', targetPrice: p.tp2, observedMarkPrice: markPrice, price: markPrice, time: new Date().toISOString(), quantityClosed: qtyLeft, realizedPnlUsd: remainingPnl });
-                logEvent(`TP2 reached: target ${formatPrice(p.tp2)}, observed mark ${formatPrice(markPrice)}; final remaining paper quantity closed; realized PnL ${fmtUsdPnl(remainingPnl)}.`);
-                closePaperPosition(totalPnl / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD), 'TP2 reached; final remaining quantity closed', markPrice);
+                p.targetsHit.push({ target: 'TP4', targetPrice: p.tp4, observedMarkPrice: markPrice, price: markPrice, time: new Date().toISOString(), quantityClosed: qtyLeft, realizedPnlUsd: remainingPnl });
+                logEvent(`TP4 reached: final target ${formatPrice(p.tp4)}, observed mark ${formatPrice(markPrice)}; final remaining paper quantity closed; realized PnL ${fmtUsdPnl(remainingPnl)}.`);
+                closePaperPosition(totalPnl / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD), 'TP4 final target reached; final remaining quantity closed', markPrice);
                 return;
             }
         }
@@ -8685,3 +8688,5 @@ setInterval(refreshMultiTimeframePanel, 60000);
 
 </body>
 </html>
+
+updated: 9:44AM ET
