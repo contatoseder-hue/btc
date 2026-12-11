@@ -2325,7 +2325,7 @@ a{color:#68dfff!important}
             </table>
         </div>
         <div class="demo-robot-footnote">
-            Standard mode: ECI direction must match the 1-minute WMA trend, then a closed 1-minute rejection candle confirms the 15-minute swing level. BTC entries near the previous closed 1-hour high/low also require a recent 15-minute pullback and a closed 15-minute rejection/continuation candle. Optional Paper Limit Entry mode skips the rejection-candle requirement and simulates a limit at the nearest confirmed support/resistance (or a nearby manual override); it is higher risk and expires after 30 minutes. Support/resistance stays fixed as price moves, changing only if crossed/invalidated or replaced by a newer confirmed, closer swing. Demo sizing uses the configured margin allocation × 10 leverage for paper trades. Maximum initial stop risk is shown as a warning threshold and does not reduce paper quantity; actual risk can exceed it. Estimated margin is not an exchange simulation and liquidation is not modeled. USD PnL is an estimate and excludes fees, spread, slippage and instrument-specific contract sizing. TP1 remains at 2R and closes 50%, moving the stop to entry. TP3 at +0.45% and TP4 at +0.52% of entry each close half of the remaining quantity; TP2 at 3R closes the final remainder. These additional percentage targets are independent of candle structure and apply to paper position management only. State, pending setup/order, levels, open position and trade history are saved locally and an active robot resumes on refresh. JavaScript cannot monitor trades while the browser/page is closed; it resumes only when the dashboard is open again. BTC open-position mark and floating PnL use a public mark-price WebSocket when available; entry decisions still require closed candles. Other market marks continue to use the existing polling feed. Paper trading only; no exchange orders are sent. Custom assets are not enabled in this test.
+            Standard mode: ECI direction must match the 1-minute WMA trend, then a closed 1-minute rejection candle confirms the 15-minute swing level. BTC entries near the previous closed 1-hour high/low also require a recent 15-minute pullback and a closed 15-minute rejection/continuation candle. Optional Paper Limit Entry mode skips the rejection-candle requirement and simulates a limit at the nearest confirmed support/resistance (or a nearby manual override); it is higher risk and expires after 30 minutes. Support/resistance stays fixed as price moves, changing only if crossed/invalidated or replaced by a newer confirmed, closer swing. Demo sizing uses the configured margin allocation × 10 leverage for paper trades. Maximum initial stop risk is shown as a warning threshold and does not reduce paper quantity; actual risk can exceed it. Estimated margin is not an exchange simulation and liquidation is not modeled. USD PnL is an estimate and excludes fees, spread, slippage and instrument-specific contract sizing. Gold TP1 is $5.00 from entry and closes 50%; other markets retain TP1 at 2R. After TP1, the runner stop moves to entry. TP3 at +0.45% and TP4 at +0.52% of entry each close half of the remaining quantity; TP2 at 3R closes the final remainder. These additional percentage targets are independent of candle structure and apply to paper position management only. State, pending setup/order, levels, open position and trade history are saved locally and an active robot resumes on refresh. JavaScript cannot monitor trades while the browser/page is closed; it resumes only when the dashboard is open again. BTC open-position mark and floating PnL use a public mark-price WebSocket when available; entry decisions still require closed candles. Other market marks continue to use the existing polling feed. Paper trading only; no exchange orders are sent. Custom assets are not enabled in this test.
         </div>
     </div>
 
@@ -6571,7 +6571,11 @@ setInterval(refreshMultiTimeframePanel, 60000);
             pnlMetricsTrackingInitialized: true,
             pnlMetricsLastSavedAt: Date.now(),
             peakPnlAt: Date.now(),
-            tp1: entryPrice + sign * risk * 2,
+            // TP1 is closer for Gold: $5.00 of price movement from entry.
+            // Other markets retain the existing 2R TP1 rule. TP2 remains at 3R.
+            tp1: market === 'GOLD'
+                ? entryPrice + sign * 5
+                : entryPrice + sign * risk * 2,
             tp2: entryPrice + sign * risk * 3,
             tp3: entryPrice * (direction === 'long' ? 1.0045 : 0.9955),
             tp4: entryPrice * (direction === 'long' ? 1.0052 : 0.9948),
@@ -6870,14 +6874,25 @@ setInterval(refreshMultiTimeframePanel, 60000);
         if (!p.hitTP1 && tp1Hit) {
             p.hitTP1 = true;
             p.targetsHit = Array.isArray(p.targetsHit) ? p.targetsHit : [];
-            p.targetsHit.push({ target: 'TP1', price: p.tp1, time: new Date().toISOString(), closedFractionOfOriginal: 0.5 });
-            p.realizedR = 1; // Half of the simulated position exits at +2R.
-            p.realizedPnlUsd = p.riskUsd; // 50% closed at +2R books +1R of the initial cash risk.
-            p.remainingQuantity = p.quantity / 2;
+            const tp1QtyClosed = Number(p.quantity) / 2;
+            const tp1PnlUsd = (p.direction === 'long' ? markPrice - p.entry : p.entry - markPrice) * tp1QtyClosed;
+            p.targetsHit.push({
+                target: 'TP1',
+                targetPrice: p.tp1,
+                observedMarkPrice: markPrice,
+                price: markPrice,
+                time: new Date().toISOString(),
+                quantityClosed: tp1QtyClosed,
+                closedFractionOfOriginal: 0.5,
+                realizedPnlUsd: tp1PnlUsd
+            });
+            p.realizedPnlUsd = (Number(p.realizedPnlUsd) || 0) + tp1PnlUsd;
+            p.realizedR = p.realizedPnlUsd / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
+            p.remainingQuantity = Number(p.quantity) - tp1QtyClosed;
             p.activeStop = p.entry; // Existing runner stop rule remains unchanged after TP1.
             p.profitProtectionActive = false;
-            logEvent(`TP1 reached: simulated 50% exit at +2R; runner stop moved to breakeven ${formatPrice(p.entry)}.`);
-            setMessage('TP1 reached. Half the paper position is booked at +2R; the remaining half has its stop at entry.');
+            logEvent(`TP1 reached: simulated 50% exit at target ${formatPrice(p.tp1)}; observed mark ${formatPrice(markPrice)}; realized PnL ${fmtUsdPnl(tp1PnlUsd)}; runner stop moved to breakeven ${formatPrice(p.entry)}.`);
+            setMessage(`TP1 reached. Half the paper position was booked using the configured TP1 target; the remaining half has its stop at entry.`);
         }
 
         // Before TP1, activate once the open gross profit can cover estimated entry + exit fees
@@ -6916,14 +6931,14 @@ setInterval(refreshMultiTimeframePanel, 60000);
             if (p[flag] || !favorable(target)) return;
             const qtyLeft = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
             const qtyToClose = qtyLeft / 2;
-            const pnl = (p.direction === 'long' ? target - p.entry : p.entry - target) * qtyToClose;
+            const pnl = (p.direction === 'long' ? markPrice - p.entry : p.entry - markPrice) * qtyToClose;
             p.realizedPnlUsd = (Number(p.realizedPnlUsd) || 0) + pnl;
             p.remainingQuantity = Math.max(0, qtyLeft - qtyToClose);
             p[flag] = true;
-            p[flag + 'Price'] = target;
+            p[flag + 'Price'] = markPrice;
             p.targetsHit = Array.isArray(p.targetsHit) ? p.targetsHit : [];
-            p.targetsHit.push({ target: label.split(' ')[0], price: target, time: new Date().toISOString(), quantityClosed: qtyToClose, realizedPnlUsd: pnl });
-            logEvent(`${label} reached at ${formatPrice(target)}: closed half of the remaining paper quantity; realized PnL ${fmtUsdPnl(pnl)}.`);
+            p.targetsHit.push({ target: label.split(' ')[0], targetPrice: target, observedMarkPrice: markPrice, price: markPrice, time: new Date().toISOString(), quantityClosed: qtyToClose, realizedPnlUsd: pnl });
+            logEvent(`${label} reached: target ${formatPrice(target)}, observed mark ${formatPrice(markPrice)}; closed half of the remaining paper quantity; realized PnL ${fmtUsdPnl(pnl)}.`);
         };
 
         if (p.hitTP1) {
@@ -6932,12 +6947,14 @@ setInterval(refreshMultiTimeframePanel, 60000);
             const tp2Hit = favorable(p.tp2);
             if (tp2Hit) {
                 const qtyLeft = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
-                const remainingPnl = (p.direction === 'long' ? p.tp2 - p.entry : p.entry - p.tp2) * qtyLeft;
+                // The simulated fill is the observed mark, not a copied target price.
+                // This keeps the history and PnL consistent when polling jumps past a target.
+                const remainingPnl = (p.direction === 'long' ? markPrice - p.entry : p.entry - markPrice) * qtyLeft;
                 const totalPnl = (Number(p.realizedPnlUsd) || 0) + remainingPnl;
                 p.targetsHit = Array.isArray(p.targetsHit) ? p.targetsHit : [];
-                p.targetsHit.push({ target: 'TP2', price: p.tp2, time: new Date().toISOString(), quantityClosed: qtyLeft, realizedPnlUsd: remainingPnl });
-                logEvent(`TP2 reached at ${formatPrice(p.tp2)}: final remaining paper quantity closed; realized PnL ${fmtUsdPnl(remainingPnl)}.`);
-                closePaperPosition(totalPnl / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD), 'TP2 reached; final remaining quantity closed', p.tp2);
+                p.targetsHit.push({ target: 'TP2', targetPrice: p.tp2, observedMarkPrice: markPrice, price: markPrice, time: new Date().toISOString(), quantityClosed: qtyLeft, realizedPnlUsd: remainingPnl });
+                logEvent(`TP2 reached: target ${formatPrice(p.tp2)}, observed mark ${formatPrice(markPrice)}; final remaining paper quantity closed; realized PnL ${fmtUsdPnl(remainingPnl)}.`);
+                closePaperPosition(totalPnl / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD), 'TP2 reached; final remaining quantity closed', markPrice);
                 return;
             }
         }
