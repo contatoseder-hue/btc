@@ -1088,6 +1088,15 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     @media (max-width: 600px) { .development-demo-banner { font-size:12px; padding:9px 10px; } .live-indicator { max-width:100%; } }
     @media (prefers-reduced-motion: reduce) { .live-signal-gif { animation:none; } }
 
+
+/* Visual-only previous-candle resistance/support state */
+.level-state {
+    transition: color 220ms ease, text-shadow 220ms ease;
+    font-weight: 700;
+}
+.level-state.resistance-state { color: #ef4444; text-shadow: 0 0 10px rgba(239, 68, 68, 0.12); }
+.level-state.support-state { color: #22c55e; text-shadow: 0 0 10px rgba(34, 197, 94, 0.12); }
+@media (prefers-reduced-motion: reduce) { .level-state { transition: none; } }
 </style>
 <style id="professionalTerminalVisualLayer">
 
@@ -2430,7 +2439,7 @@ a{color:#68dfff!important}
             </div>
 
             <div class="stat">
-                <div class="label">
+                <div id="previousHighLabel" class="label level-state resistance-state">
                     Resistance (previous candle)
                 </div>
 
@@ -2440,7 +2449,7 @@ a{color:#68dfff!important}
             </div>
 
             <div class="stat">
-                <div class="label">
+                <div id="previousLowLabel" class="label level-state support-state">
                     Support (previous candle)
                 </div>
 
@@ -3793,6 +3802,33 @@ function updateECIUI(
             "previousLowValue"
         ).textContent =
             formatPrice(previousLow);
+
+        // Display-only state: use the latest fully closed candle to confirm a break.
+        // This does not feed into entries, stops, targets, or trade management.
+        const latestClosedCandle = closedData[signalIndex];
+        const latestClosedPrice = latestClosedCandle
+            ? Number(latestClosedCandle[4])
+            : NaN;
+        const highLabel = document.getElementById("previousHighLabel");
+        const lowLabel = document.getElementById("previousLowLabel");
+
+        if (highLabel) {
+            const brokenAbove = Number.isFinite(latestClosedPrice) && latestClosedPrice > previousHigh;
+            highLabel.textContent = brokenAbove
+                ? "Potential Support · breakout confirmed"
+                : "Resistance (previous candle)";
+            highLabel.classList.toggle("support-state", brokenAbove);
+            highLabel.classList.toggle("resistance-state", !brokenAbove);
+        }
+
+        if (lowLabel) {
+            const brokenBelow = Number.isFinite(latestClosedPrice) && latestClosedPrice < previousLow;
+            lowLabel.textContent = brokenBelow
+                ? "Potential Resistance · breakdown confirmed"
+                : "Support (previous candle)";
+            lowLabel.classList.toggle("resistance-state", brokenBelow);
+            lowLabel.classList.toggle("support-state", !brokenBelow);
+        }
     }
 }
 
@@ -8875,3 +8911,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
 
 </body>
 </html>
+
+
+Updated:2:30AM
