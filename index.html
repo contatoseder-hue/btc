@@ -6549,6 +6549,24 @@ setInterval(refreshMultiTimeframePanel, 60000);
         };
     }
 
+    // Refresh the visible Resistance/Support panel from closed 15-minute candles only.
+    // This display path is independent of the paper robot cycle and does not affect entries.
+    let srDisplayRequest = 0;
+    async function refreshSupportResistanceDisplay() {
+        const requestId = ++srDisplayRequest;
+        const market = selectedMarket;
+        try {
+            const candles15m = await fetchDemoBars(market, '15m', STRUCTURE_INTERVAL_MINUTES, CANDLE_LIMIT);
+            if (requestId !== srDisplayRequest || market !== selectedMarket) return;
+            if (typeof updateResistanceSupportDisplay !== 'function') {
+                throw new Error('Resistance/Support display renderer is unavailable');
+            }
+            updateResistanceSupportDisplay(candles15m);
+        } catch (error) {
+            if (requestId !== srDisplayRequest || market !== selectedMarket) return;
+            console.warn('15-minute Resistance/Support display refresh failed:', error);
+        }
+    }
     function chooseStableLevel(previous, candidate, price, side) {
         const isCorrectSide = level => level && (side === 'support' ? level.price < price : level.price > price);
         if (!isCorrectSide(previous)) return candidate || null;
@@ -8332,6 +8350,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
     renderUi();
     savePersistentState();
     if (state.enabled || state.position) cycle();
+    refreshSupportResistanceDisplay();
+    setInterval(refreshSupportResistanceDisplay, STRUCTURE_REFRESH_MS);
     setInterval(cycle, ROBOT_POLL_MS);
 })();
 </script>
@@ -8987,6 +9007,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
 
 </body>
 </html>
-Last update:6:40PM
 
-Update:10:03 AM
+
+Updated: 6:54PM
