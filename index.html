@@ -2728,6 +2728,141 @@ function getSignalIntervalLabel(interval = getActiveSignalInterval()) {
     return getSignalIntervalOption(interval).label;
 }
 
+
+/*
+   DISPLAY-ONLY RESISTANCE/SUPPORT CONFIRMATION
+   Levels are seeded from the previous fully closed 15m candle and then held
+   at those exact prices. Only a NEW fully closed 15m candle can reverse a
+   level's role. This state never feeds entries, stops, targets, or management.
+*/
+const RESISTANCE_SUPPORT_STORAGE_KEY = "goldEciResistanceSupportDisplayV1";
+let resistanceSupportDisplayState = {};
+
+function getResistanceSupportStateStore() {
+    try {
+        const saved = localStorage.getItem(RESISTANCE_SUPPORT_STORAGE_KEY);
+        const parsed = saved ? JSON.parse(saved) : {};
+        return parsed && typeof parsed === "object" ? parsed : {};
+    } catch (_) {
+        return {};
+    }
+}
+
+function saveResistanceSupportStateStore() {
+    try {
+        localStorage.setItem(
+            RESISTANCE_SUPPORT_STORAGE_KEY,
+            JSON.stringify(resistanceSupportDisplayState)
+        );
+    } catch (_) {
+        // Visual feature still works for the current page if storage is unavailable.
+    }
+}
+
+function renderResistanceSupportDisplay(state) {
+    const highLabel = document.getElementById("previousHighLabel");
+    const lowLabel = document.getElementById("previousLowLabel");
+    const highValue = document.getElementById("previousHighValue");
+    const lowValue = document.getElementById("previousLowValue");
+
+    if (!state) return;
+
+    if (highValue && Number.isFinite(Number(state.highLevel))) {
+        highValue.textContent = formatPrice(Number(state.highLevel));
+    }
+    if (lowValue && Number.isFinite(Number(state.lowLevel))) {
+        lowValue.textContent = formatPrice(Number(state.lowLevel));
+    }
+
+    if (highLabel) {
+        const isSupport = state.highRole === "support";
+        highLabel.textContent = isSupport
+            ? "Potential Support · 15m breakout confirmed"
+            : "Resistance (previous candle)";
+        highLabel.classList.toggle("support-state", isSupport);
+        highLabel.classList.toggle("resistance-state", !isSupport);
+    }
+
+    if (lowLabel) {
+        const isResistance = state.lowRole === "resistance";
+        lowLabel.textContent = isResistance
+            ? "Potential Resistance · 15m breakdown confirmed"
+            : "Support (previous candle)";
+        lowLabel.classList.toggle("resistance-state", isResistance);
+        lowLabel.classList.toggle("support-state", !isResistance);
+    }
+}
+
+function updateResistanceSupportDisplay(closedData15m) {
+    if (!Array.isArray(closedData15m) || closedData15m.length < 2) return;
+
+    // Data has already been filtered to fully closed 15m candles.
+    const candles = closedData15m.filter(candle => candle && candle[6] !== true);
+    if (candles.length < 2) return;
+
+    const latest = candles[candles.length - 1];
+    const previous = candles[candles.length - 2];
+    const latestTime = String(latest[0]);
+    const latestClose = Number(latest[4]);
+    const marketKey = String(selectedMarket || "UNKNOWN").toUpperCase();
+
+    if (!Number.isFinite(latestClose)) return;
+
+    if (!resistanceSupportDisplayState || !Object.keys(resistanceSupportDisplayState).length) {
+        resistanceSupportDisplayState = getResistanceSupportStateStore();
+    }
+
+    let state = resistanceSupportDisplayState[marketKey];
+
+    // Seed each market's display levels once from the previous fully closed 15m candle.
+    if (
+        !state ||
+        !Number.isFinite(Number(state.highLevel)) ||
+        !Number.isFinite(Number(state.lowLevel))
+    ) {
+        const highLevel = Number(previous[2]);
+        const lowLevel = Number(previous[3]);
+        if (!Number.isFinite(highLevel) || !Number.isFinite(lowLevel)) return;
+
+        state = {
+            highLevel,
+            lowLevel,
+            highRole: latestClose > highLevel ? "support" : "resistance",
+            lowRole: latestClose < lowLevel ? "resistance" : "support",
+            lastProcessed15mCloseTime: latestTime,
+            sourceCandleTime: String(previous[0])
+        };
+        resistanceSupportDisplayState[marketKey] = state;
+        saveResistanceSupportStateStore();
+        renderResistanceSupportDisplay(state);
+        return;
+    }
+
+    // Only process a new closed 15m candle. A live price cross cannot change state.
+    if (state.lastProcessed15mCloseTime !== latestTime) {
+        const highLevel = Number(state.highLevel);
+        const lowLevel = Number(state.lowLevel);
+
+        if (latestClose > highLevel) {
+            state.highRole = "support";
+        } else if (latestClose < highLevel) {
+            state.highRole = "resistance";
+        }
+
+        if (latestClose < lowLevel) {
+            state.lowRole = "resistance";
+        } else if (latestClose > lowLevel) {
+            state.lowRole = "support";
+        }
+
+        state.lastProcessed15mCloseTime = latestTime;
+        resistanceSupportDisplayState[marketKey] = state;
+        saveResistanceSupportStateStore();
+    }
+
+    renderResistanceSupportDisplay(state);
+}
+
 function updateBtcTimeframeControl() {
     const control = document.getElementById("btcTimeframeControl");
     const select = document.getElementById("btcSignalTimeframe");
@@ -3532,6 +3667,23 @@ async function fetchIndicators() {
         const closedData = marketBarsToCandles(eciBars, activeIntervalMinutes)
             .filter(candle => candle[6] !== true);
 
+        // The Resistance/Support color state always uses 15m close confirmation,
+        // even when BTC's separate ECI signal timeframe is set to another interval.
+        let closedData15m = closedData;
+        if (activeInterval !== "15m") {
+            try {
+                const bars15m = await fetchMarketData(market.dataSymbol, "15m", 500);
+                closedData15m = marketBarsToCandles(bars15m, 15)
+                    .filter(candle => candle[6] !== true);
+            } catch (levelError) {
+                console.warn("15m Resistance/Support confirmation data unavailable:", levelError);
+                closedData15m = null;
+            }
+        }
+        if (closedData15m) {
+            updateResistanceSupportDisplay(closedData15m);
+        }
+
         if (!Array.isArray(closedData) || closedData.length < 50) {
             throw new Error(`Not enough CLOSED ${activeInterval} market data returned`);
         }
@@ -3763,73 +3915,7 @@ function updateECIUI(
         );
 
 
-    /*
-        The previous candle high/low are displayed as reference levels.
-        The actual scalp stop uses the 15m ECI line.
-    */
 
-    const signalIndex =
-        closedData.length - 1;
-
-    const previousIndex =
-        signalIndex - 1;
-
-
-    if (previousIndex >= 0) {
-
-        const previousCandle =
-            closedData[previousIndex];
-
-
-        const previousHigh =
-            parseFloat(
-                previousCandle[2]
-            );
-
-        const previousLow =
-            parseFloat(
-                previousCandle[3]
-            );
-
-
-        document.getElementById(
-            "previousHighValue"
-        ).textContent =
-            formatPrice(previousHigh);
-
-
-        document.getElementById(
-            "previousLowValue"
-        ).textContent =
-            formatPrice(previousLow);
-
-        // Display-only state: use the latest fully closed candle to confirm a break.
-        // This does not feed into entries, stops, targets, or trade management.
-        const latestClosedCandle = closedData[signalIndex];
-        const latestClosedPrice = latestClosedCandle
-            ? Number(latestClosedCandle[4])
-            : NaN;
-        const highLabel = document.getElementById("previousHighLabel");
-        const lowLabel = document.getElementById("previousLowLabel");
-
-        if (highLabel) {
-            const brokenAbove = Number.isFinite(latestClosedPrice) && latestClosedPrice > previousHigh;
-            highLabel.textContent = brokenAbove
-                ? "Potential Support · breakout confirmed"
-                : "Resistance (previous candle)";
-            highLabel.classList.toggle("support-state", brokenAbove);
-            highLabel.classList.toggle("resistance-state", !brokenAbove);
-        }
-
-        if (lowLabel) {
-            const brokenBelow = Number.isFinite(latestClosedPrice) && latestClosedPrice < previousLow;
-            lowLabel.textContent = brokenBelow
-                ? "Potential Resistance · breakdown confirmed"
-                : "Support (previous candle)";
-            lowLabel.classList.toggle("resistance-state", brokenBelow);
-            lowLabel.classList.toggle("support-state", !brokenBelow);
-        }
-    }
 }
 
 
@@ -4406,7 +4492,7 @@ function changeBtcSignalTimeframe(value) {
     if (status) { status.textContent = "Loading..."; status.className = "status-value neutral-text"; }
     const bias = document.getElementById("biasLine");
     if (bias) { bias.textContent = `${getMarketConfig().label} - LOADING`; bias.className = "bias-line waiting"; }
-    ["scalpEntry", "scalpStop", "stopLongValue", "stopShortValue", "previousHighValue", "previousLowValue", "tp1Value", "tp2Value", "ma200Value"].forEach(id => {
+    ["scalpEntry", "scalpStop", "stopLongValue", "stopShortValue", "tp1Value", "tp2Value", "ma200Value"].forEach(id => {
         const element = document.getElementById(id);
         if (element) element.textContent = "—";
     });
@@ -5283,16 +5369,6 @@ function updateDashboardFromCloudflare(data) {
     document.getElementById("stopShortValue").textContent =
         data.stopLong !== null && data.stopLong !== undefined
             ? formatPrice(Number(data.stopLong))
-            : "—";
-
-    document.getElementById("previousHighValue").textContent =
-        data.previousHigh !== null && data.previousHigh !== undefined
-            ? formatPrice(Number(data.previousHigh))
-            : "—";
-
-    document.getElementById("previousLowValue").textContent =
-        data.previousLow !== null && data.previousLow !== undefined
-            ? formatPrice(Number(data.previousLow))
             : "—";
 
     /* -----------------------------------------------
@@ -8911,3 +8987,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
 
 </body>
 </html>
+
+
+Update:10:03 AM
