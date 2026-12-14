@@ -2777,7 +2777,7 @@ function renderResistanceSupportDisplay(state) {
     if (highLabel) {
         const isSupport = state.highRole === "support";
         highLabel.textContent = isSupport
-            ? "Potential Support · 15m breakout confirmed"
+            ? "Potential Support ·breakout confirmed"
             : "Resistance (previous candle)";
         highLabel.classList.toggle("support-state", isSupport);
         highLabel.classList.toggle("resistance-state", !isSupport);
@@ -2786,7 +2786,7 @@ function renderResistanceSupportDisplay(state) {
     if (lowLabel) {
         const isResistance = state.lowRole === "resistance";
         lowLabel.textContent = isResistance
-            ? "Potential Resistance · 15m breakdown confirmed"
+            ? "Potential Resistance · breakdown confirmed"
             : "Support (previous candle)";
         lowLabel.classList.toggle("resistance-state", isResistance);
         lowLabel.classList.toggle("support-state", !isResistance);
