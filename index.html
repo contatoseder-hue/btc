@@ -1088,15 +1088,6 @@ button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-
     @media (max-width: 600px) { .development-demo-banner { font-size:12px; padding:9px 10px; } .live-indicator { max-width:100%; } }
     @media (prefers-reduced-motion: reduce) { .live-signal-gif { animation:none; } }
 
-
-/* Visual-only previous-candle resistance/support state */
-.level-state {
-    transition: color 220ms ease, text-shadow 220ms ease;
-    font-weight: 700;
-}
-.label.level-state.resistance-state { color: #ef4444 !important; text-shadow: 0 0 10px rgba(239, 68, 68, 0.20); }
-.label.level-state.support-state { color: #22c55e !important; text-shadow: 0 0 10px rgba(34, 197, 94, 0.20); }
-@media (prefers-reduced-motion: reduce) { .level-state { transition: none; } }
 </style>
 <style id="professionalTerminalVisualLayer">
 
@@ -2111,10 +2102,10 @@ a{color:#68dfff!important}
         <label>Live margin allocation (USDT)
           <input id="liveAllocationUsd" type="number" min="2" step="0.01" value="2.00" inputmode="decimal" />
         </label>
-        <label>Maximum stop-loss risk per trade (USDT)
-          <input id="liveRiskUsd" type="number" min="0.20" max="0.20" step="0.01" value="0.20" inputmode="decimal" />
+        <label>Maximum amount willing to lose per live trade (USDT)
+          <input id="liveRiskUsd" type="number" min="0.01" step="0.01" value="0.20" inputmode="decimal" />
         </label>
-        <p class="trading-mode-copy live-sizing-note">These controls are intended for real BTC-USDT orders only. Minimum margin allocation: $2.00. Maximum initial stop-loss risk is capped at $0.20 per trade. At 9× leverage, $2 margin allows up to about $18 notional; BingX requires at least 10 USDT order notional. Orders that cannot satisfy both the minimum and the $0.20 stop-risk cap are blocked. This build sends orders through the secured Cloudflare Worker using the BingX API; it does not use the separate Signal Trading webhook instruction.</p>
+        <p class="trading-mode-copy live-sizing-note">These controls are for real BTC-USDT orders only. Minimum margin allocation: 2 USDT. Set the maximum USDT loss you are willing to accept for this trade. The stop price is still supplied by the active strategy at entry; this risk amount controls position size, not stop placement. BingX requires at least 10 USDT order notional, so an order is blocked if that minimum would exceed your risk budget or available margin. Orders use the secured Cloudflare Worker and BingX API.</p>
       </div>
       <div id="tradingModeMessage" class="trading-mode-copy" role="status" aria-live="polite" style="margin-top:10px">Live mode is OFF. Check readiness, then switch it on to allow qualifying BTC robot entries to submit real orders.</div>
       <div class="status-box" style="margin-top:14px;margin-bottom:0" aria-live="polite">
@@ -2324,7 +2315,6 @@ a{color:#68dfff!important}
 
         <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-top:18px; flex-wrap:wrap;">
             <div class="section-title" style="font-size:14px; margin:0;">Closed Trade History</div>
-            <button id="demoRobotCopyResults" class="demo-robot-clear" type="button" style="width:auto; margin:0;">Copy Results</button>
             <button id="demoRobotExportHistory" class="demo-robot-clear" type="button" style="width:auto; margin:0;">Export CSV</button>
         </div>
         <div id="demoRobotHistorySummary" class="demo-history-status">History will be saved automatically in this browser.</div>
@@ -2335,7 +2325,7 @@ a{color:#68dfff!important}
             </table>
         </div>
         <div class="demo-robot-footnote">
-            Standard mode: ECI direction must match the 1-minute WMA trend, then a closed 1-minute rejection candle confirms the 15-minute swing level. BTC entries near the previous closed 1-hour high/low also require a recent 15-minute pullback and a closed 15-minute rejection/continuation candle. Optional Paper Limit Entry mode skips the rejection-candle requirement and simulates a limit at the nearest confirmed support/resistance (or a nearby manual override); it is higher risk and expires after 30 minutes. Support/resistance stays fixed as price moves, changing only if crossed/invalidated or replaced by a newer confirmed, closer swing. Demo sizing uses the configured margin allocation × 10 leverage for paper trades. Maximum initial stop risk is shown as a warning threshold and does not reduce paper quantity; actual risk can exceed it. Estimated margin is not an exchange simulation and liquidation is not modeled. USD PnL is an estimate and excludes fees, spread, slippage and instrument-specific contract sizing. Gold TP1 is $5.00 from entry and closes 50%; other markets retain TP1 at 2R. After TP1, the runner stop moves to entry. For Gold, TP1 is $5.00 from entry and closes 50%; TP2 at 0.45% and TP3 at 0.52% each close half of the remaining quantity; TP4 at 3R closes the final remainder. Paper target fills are booked at their configured target levels, and Gold stop/target exits are blocked unless a 1-minute candle starting after entry confirms that the relevant level was crossed. The observed mark is retained separately in target history for audit. These targets are independent of candle structure and apply to paper position management only. State, pending setup/order, levels, open position and trade history are saved locally and an active robot resumes on refresh. JavaScript cannot monitor trades while the browser/page is closed; it resumes only when the dashboard is open again. BTC open-position mark and floating PnL use a public mark-price WebSocket when available; entry decisions still require closed candles. Other market marks continue to use the existing polling feed. Paper trading only; no exchange orders are sent. Custom assets are not enabled in this test.
+            Standard mode: ECI direction must match the 1-minute WMA trend, then a closed 1-minute rejection candle confirms the 15-minute swing level. BTC entries near the previous closed 1-hour high/low also require a recent 15-minute pullback and a closed 15-minute rejection/continuation candle. Optional Paper Limit Entry mode skips the rejection-candle requirement and simulates a limit at the nearest confirmed support/resistance (or a nearby manual override); it is higher risk and expires after 30 minutes. Support/resistance stays fixed as price moves, changing only if crossed/invalidated or replaced by a newer confirmed, closer swing. Demo sizing uses the configured margin allocation × 10 leverage for paper trades. Maximum initial stop risk is shown as a warning threshold and does not reduce paper quantity; actual risk can exceed it. Estimated margin is not an exchange simulation and liquidation is not modeled. USD PnL is an estimate and excludes fees, spread, slippage and instrument-specific contract sizing. Gold TP1 is $5.00 from entry and closes 50%; other markets retain TP1 at 2R. After TP1, the runner stop moves to entry. TP3 at +0.45% and TP4 at +0.52% of entry each close half of the remaining quantity; TP2 at 3R closes the final remainder. These additional percentage targets are independent of candle structure and apply to paper position management only. State, pending setup/order, levels, open position and trade history are saved locally and an active robot resumes on refresh. JavaScript cannot monitor trades while the browser/page is closed; it resumes only when the dashboard is open again. BTC open-position mark and floating PnL use a public mark-price WebSocket when available; entry decisions still require closed candles. Other market marks continue to use the existing polling feed. Paper trading only; no exchange orders are sent. Custom assets are not enabled in this test.
         </div>
     </div>
 
@@ -2439,7 +2429,7 @@ a{color:#68dfff!important}
             </div>
 
             <div class="stat">
-                <div id="previousHighLabel" class="label level-state resistance-state">
+                <div class="label">
                     Resistance (previous candle)
                 </div>
 
@@ -2449,7 +2439,7 @@ a{color:#68dfff!important}
             </div>
 
             <div class="stat">
-                <div id="previousLowLabel" class="label level-state support-state">
+                <div class="label">
                     Support (previous candle)
                 </div>
 
@@ -2726,141 +2716,6 @@ function getSignalIntervalOption(interval = getActiveSignalInterval()) {
 
 function getSignalIntervalLabel(interval = getActiveSignalInterval()) {
     return getSignalIntervalOption(interval).label;
-}
-
-
-/*
-   DISPLAY-ONLY RESISTANCE/SUPPORT CONFIRMATION
-   Levels are seeded from the previous fully closed 15m candle and then held
-   at those exact prices. Only a NEW fully closed 15m candle can reverse a
-   level's role. This state never feeds entries, stops, targets, or management.
-*/
-const RESISTANCE_SUPPORT_STORAGE_KEY = "goldEciResistanceSupportDisplayV1";
-let resistanceSupportDisplayState = {};
-
-function getResistanceSupportStateStore() {
-    try {
-        const saved = localStorage.getItem(RESISTANCE_SUPPORT_STORAGE_KEY);
-        const parsed = saved ? JSON.parse(saved) : {};
-        return parsed && typeof parsed === "object" ? parsed : {};
-    } catch (_) {
-        return {};
-    }
-}
-
-function saveResistanceSupportStateStore() {
-    try {
-        localStorage.setItem(
-            RESISTANCE_SUPPORT_STORAGE_KEY,
-            JSON.stringify(resistanceSupportDisplayState)
-        );
-    } catch (_) {
-        // Visual feature still works for the current page if storage is unavailable.
-    }
-}
-
-function renderResistanceSupportDisplay(state) {
-    const highLabel = document.getElementById("previousHighLabel");
-    const lowLabel = document.getElementById("previousLowLabel");
-    const highValue = document.getElementById("previousHighValue");
-    const lowValue = document.getElementById("previousLowValue");
-
-    if (!state) return;
-
-    if (highValue && Number.isFinite(Number(state.highLevel))) {
-        highValue.textContent = formatPrice(Number(state.highLevel));
-    }
-    if (lowValue && Number.isFinite(Number(state.lowLevel))) {
-        lowValue.textContent = formatPrice(Number(state.lowLevel));
-    }
-
-    if (highLabel) {
-        const isSupport = state.highRole === "support";
-        highLabel.textContent = isSupport
-            ? "Potential Support ·breakout confirmed"
-            : "Resistance (previous candle)";
-        highLabel.classList.toggle("support-state", isSupport);
-        highLabel.classList.toggle("resistance-state", !isSupport);
-    }
-
-    if (lowLabel) {
-        const isResistance = state.lowRole === "resistance";
-        lowLabel.textContent = isResistance
-            ? "Potential Resistance · breakdown confirmed"
-            : "Support (previous candle)";
-        lowLabel.classList.toggle("resistance-state", isResistance);
-        lowLabel.classList.toggle("support-state", !isResistance);
-    }
-}
-
-function updateResistanceSupportDisplay(closedData15m) {
-    if (!Array.isArray(closedData15m) || closedData15m.length < 2) return;
-
-    // Data has already been filtered to fully closed 15m candles.
-    const candles = closedData15m.filter(candle => candle && candle[6] !== true);
-    if (candles.length < 2) return;
-
-    const latest = candles[candles.length - 1];
-    const previous = candles[candles.length - 2];
-    const latestTime = String(latest[0]);
-    const latestClose = Number(latest[4]);
-    const marketKey = String(selectedMarket || "UNKNOWN").toUpperCase();
-
-    if (!Number.isFinite(latestClose)) return;
-
-    if (!resistanceSupportDisplayState || !Object.keys(resistanceSupportDisplayState).length) {
-        resistanceSupportDisplayState = getResistanceSupportStateStore();
-    }
-
-    let state = resistanceSupportDisplayState[marketKey];
-
-    // Seed each market's display levels once from the previous fully closed 15m candle.
-    if (
-        !state ||
-        !Number.isFinite(Number(state.highLevel)) ||
-        !Number.isFinite(Number(state.lowLevel))
-    ) {
-        const highLevel = Number(previous[2]);
-        const lowLevel = Number(previous[3]);
-        if (!Number.isFinite(highLevel) || !Number.isFinite(lowLevel)) return;
-
-        state = {
-            highLevel,
-            lowLevel,
-            highRole: latestClose > highLevel ? "support" : "resistance",
-            lowRole: latestClose < lowLevel ? "resistance" : "support",
-            lastProcessed15mCloseTime: latestTime,
-            sourceCandleTime: String(previous[0])
-        };
-        resistanceSupportDisplayState[marketKey] = state;
-        saveResistanceSupportStateStore();
-        renderResistanceSupportDisplay(state);
-        return;
-    }
-
-    // Only process a new closed 15m candle. A live price cross cannot change state.
-    if (state.lastProcessed15mCloseTime !== latestTime) {
-        const highLevel = Number(state.highLevel);
-        const lowLevel = Number(state.lowLevel);
-
-        if (latestClose > highLevel) {
-            state.highRole = "support";
-        } else if (latestClose < highLevel) {
-            state.highRole = "resistance";
-        }
-
-        if (latestClose < lowLevel) {
-            state.lowRole = "resistance";
-        } else if (latestClose > lowLevel) {
-            state.lowRole = "support";
-        }
-
-        state.lastProcessed15mCloseTime = latestTime;
-        resistanceSupportDisplayState[marketKey] = state;
-        saveResistanceSupportStateStore();
-    }
-
-    renderResistanceSupportDisplay(state);
 }
 
 function updateBtcTimeframeControl() {
@@ -3667,23 +3522,6 @@ async function fetchIndicators() {
         const closedData = marketBarsToCandles(eciBars, activeIntervalMinutes)
             .filter(candle => candle[6] !== true);
 
-        // The Resistance/Support color state always uses 15m close confirmation,
-        // even when BTC's separate ECI signal timeframe is set to another interval.
-        let closedData15m = closedData;
-        if (activeInterval !== "15m") {
-            try {
-                const bars15m = await fetchMarketData(market.dataSymbol, "15m", 500);
-                closedData15m = marketBarsToCandles(bars15m, 15)
-                    .filter(candle => candle[6] !== true);
-            } catch (levelError) {
-                console.warn("15m Resistance/Support confirmation data unavailable:", levelError);
-                closedData15m = null;
-            }
-        }
-        if (closedData15m) {
-            updateResistanceSupportDisplay(closedData15m);
-        }
-
         if (!Array.isArray(closedData) || closedData.length < 50) {
             throw new Error(`Not enough CLOSED ${activeInterval} market data returned`);
         }
@@ -3915,7 +3753,46 @@ function updateECIUI(
         );
 
 
+    /*
+        The previous candle high/low are displayed as reference levels.
+        The actual scalp stop uses the 15m ECI line.
+    */
 
+    const signalIndex =
+        closedData.length - 1;
+
+    const previousIndex =
+        signalIndex - 1;
+
+
+    if (previousIndex >= 0) {
+
+        const previousCandle =
+            closedData[previousIndex];
+
+
+        const previousHigh =
+            parseFloat(
+                previousCandle[2]
+            );
+
+        const previousLow =
+            parseFloat(
+                previousCandle[3]
+            );
+
+
+        document.getElementById(
+            "previousHighValue"
+        ).textContent =
+            formatPrice(previousHigh);
+
+
+        document.getElementById(
+            "previousLowValue"
+        ).textContent =
+            formatPrice(previousLow);
+    }
 }
 
 
@@ -4492,7 +4369,7 @@ function changeBtcSignalTimeframe(value) {
     if (status) { status.textContent = "Loading..."; status.className = "status-value neutral-text"; }
     const bias = document.getElementById("biasLine");
     if (bias) { bias.textContent = `${getMarketConfig().label} - LOADING`; bias.className = "bias-line waiting"; }
-    ["scalpEntry", "scalpStop", "stopLongValue", "stopShortValue", "tp1Value", "tp2Value", "ma200Value"].forEach(id => {
+    ["scalpEntry", "scalpStop", "stopLongValue", "stopShortValue", "previousHighValue", "previousLowValue", "tp1Value", "tp2Value", "ma200Value"].forEach(id => {
         const element = document.getElementById(id);
         if (element) element.textContent = "—";
     });
@@ -5371,6 +5248,16 @@ function updateDashboardFromCloudflare(data) {
             ? formatPrice(Number(data.stopLong))
             : "—";
 
+    document.getElementById("previousHighValue").textContent =
+        data.previousHigh !== null && data.previousHigh !== undefined
+            ? formatPrice(Number(data.previousHigh))
+            : "—";
+
+    document.getElementById("previousLowValue").textContent =
+        data.previousLow !== null && data.previousLow !== undefined
+            ? formatPrice(Number(data.previousLow))
+            : "—";
+
     /* -----------------------------------------------
        RSI
     ----------------------------------------------- */
@@ -6089,11 +5976,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     '10× (paper model)',
                     fmtR(Number(trade.outcomeR)),
                     fmtUsdPnl(Number(trade.cashPnlUsd)),
-                    Array.isArray(trade.targetsHit) && trade.targetsHit.length ? trade.targetsHit.map(t => {
-                        const targetPrice = Number(t.targetPrice ?? t.price);
-                        const observedPrice = Number(t.observedMarkPrice ?? t.price);
-                        return `${t.target} target ${formatPrice(targetPrice)} (observed ${formatPrice(observedPrice)})`;
-                    }).join(' | ') : 'No targets recorded',
+                    Array.isArray(trade.targetsHit) && trade.targetsHit.length ? trade.targetsHit.map(t => `${t.target} @ ${formatPrice(Number(t.price))}`).join(' | ') : 'No targets recorded',
                     String(trade.reason || '')
                 ];
                 values.forEach((value, index) => {
@@ -6549,24 +6432,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
         };
     }
 
-    // Refresh the visible Resistance/Support panel from closed 15-minute candles only.
-    // This display path is independent of the paper robot cycle and does not affect entries.
-    let srDisplayRequest = 0;
-    async function refreshSupportResistanceDisplay() {
-        const requestId = ++srDisplayRequest;
-        const market = selectedMarket;
-        try {
-            const candles15m = await fetchDemoBars(market, '15m', STRUCTURE_INTERVAL_MINUTES, CANDLE_LIMIT);
-            if (requestId !== srDisplayRequest || market !== selectedMarket) return;
-            if (typeof updateResistanceSupportDisplay !== 'function') {
-                throw new Error('Resistance/Support display renderer is unavailable');
-            }
-            updateResistanceSupportDisplay(candles15m);
-        } catch (error) {
-            if (requestId !== srDisplayRequest || market !== selectedMarket) return;
-            console.warn('15-minute Resistance/Support display refresh failed:', error);
-        }
-    }
     function chooseStableLevel(previous, candidate, price, side) {
         const isCorrectSide = level => level && (side === 'support' ? level.price < price : level.price > price);
         if (!isCorrectSide(previous)) return candidate || null;
@@ -6659,7 +6524,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
 
         // Fixed initial stop-loss: exactly 0.2% from the simulated entry price.
         // LONG stop is 0.2% below entry; SHORT stop is 0.2% above entry.
-        // Gold TP1 is a fixed $5 move; TP2/TP3 are fixed percentages; TP4 is 3R.
+        // TP1/TP2 continue to use the existing 2R/3R rules based on this risk.
         const stop = direction === 'long'
             ? entryPrice * (1 - 0.002)
             : entryPrice * (1 + 0.002);
@@ -6755,7 +6620,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
             : (isLimitFill
                 ? `Paper ${direction.toUpperCase()} limit filled at ${formatPrice(entryPrice)}. Monitoring simulated stop and targets.`
                 : `Paper ${direction.toUpperCase()} opened after confirmation at ${formatPrice(entryPrice)}. Monitoring simulated stop and targets.`));
-        logEvent(`${marketName(market)} PAPER ${direction.toUpperCase()} ${options.manualAdvanced ? 'ADVANCED MANUAL 1M LIMIT FILLED' : (isLimitFill ? 'LIMIT FILLED' : 'confirmation entry')} at ${formatPrice(entryPrice)}; margin-based sizing $${allocationMarginUsd.toFixed(2)} × 10 = $${targetNotionalUsd.toFixed(2)} target notional, quantity ${fmtQuantity(quantity)}, estimated initial stop risk $${actualRiskUsd.toFixed(2)} (configured warning threshold $${riskCapUsd.toFixed(2)})${riskCapExceeded ? ' — WARNING: STOP RISK EXCEEDS CONFIGURED MAXIMUM' : ''}, SL ${formatPrice(stop)}, TP1 ${formatPrice(position.tp1)}, TP2 ${formatPrice(position.tp2)}, TP3 ${formatPrice(position.tp3)}, TP4 ${formatPrice(position.tp4)}.${options.manualAdvanced ? ' PAPER ONLY; no live order submitted.' : ''}`);
+        logEvent(`${marketName(market)} PAPER ${direction.toUpperCase()} ${options.manualAdvanced ? 'ADVANCED MANUAL 1M LIMIT FILLED' : (isLimitFill ? 'LIMIT FILLED' : 'confirmation entry')} at ${formatPrice(entryPrice)}; margin-based sizing $${allocationMarginUsd.toFixed(2)} × 10 = $${targetNotionalUsd.toFixed(2)} target notional, quantity ${fmtQuantity(quantity)}, estimated initial stop risk $${actualRiskUsd.toFixed(2)} (configured warning threshold $${riskCapUsd.toFixed(2)})${riskCapExceeded ? ' — WARNING: STOP RISK EXCEEDS CONFIGURED MAXIMUM' : ''}, SL ${formatPrice(stop)}, TP1 ${formatPrice(position.tp1)}, TP3 ${formatPrice(position.tp3)}, TP4 ${formatPrice(position.tp4)}, TP2 final ${formatPrice(position.tp2)}.${options.manualAdvanced ? ' PAPER ONLY; no live order submitted.' : ''}`);
         if (riskCapExceeded) {
             setMessage(`PAPER POSITION OPEN. Risk warning: estimated initial stop loss $${actualRiskUsd.toFixed(2)} exceeds your configured maximum $${riskCapUsd.toFixed(2)}. Margin-based sizing is enabled; quantity was not reduced.`);
         }
@@ -6980,84 +6845,12 @@ setInterval(refreshMultiTimeframePanel, 60000);
         return false;
     }
 
-    function getGoldPaperExitTrigger(position, markPrice) {
-        if (!position || position.market !== 'GOLD' || !Number.isFinite(markPrice) || markPrice <= 0) return null;
-        const isLong = position.direction === 'long';
-        const stop = Number(position.activeStop);
-        if (Number.isFinite(stop) && stop > 0 && (isLong ? markPrice <= stop : markPrice >= stop)) {
-            return { kind: 'stop', label: 'active stop', price: stop };
-        }
-        const targets = [
-            { label: 'TP1', price: Number(position.tp1) },
-            { label: 'TP2', price: Number(position.tp2) },
-            { label: 'TP3', price: Number(position.tp3) },
-            { label: 'TP4', price: Number(position.tp4) }
-        ].filter(target => Number.isFinite(target.price) && target.price > 0 &&
-            (isLong ? markPrice >= target.price : markPrice <= target.price));
-        if (!targets.length) return null;
-        // If a sampled mark jumps across several targets, validate the furthest one.
-        // A genuine crossing of that level also proves the nearer levels were crossed.
-        const furthest = targets.reduce((best, target) => !best ||
-            (isLong ? target.price > best.price : target.price < best.price) ? target : best, null);
-        return furthest ? { ...furthest, kind: 'target' } : null;
-    }
-
-    async function validateGoldPaperExitMark(position, markPrice) {
-        const trigger = getGoldPaperExitTrigger(position, markPrice);
-        if (!trigger) return { valid: true, checked: false };
-        try {
-            const candles = await fetchDemoBars('GOLD', '1m', CONFIRM_INTERVAL_MINUTES, CANDLE_LIMIT);
-            const openedAtValue = position.openedAt instanceof Date
-                ? position.openedAt.getTime()
-                : new Date(position.openedAt || 0).getTime();
-            const openedAt = Number.isFinite(openedAtValue) ? openedAtValue : 0;
-            const relevant = candles.filter(candle => {
-                if (!Array.isArray(candle) || candle.length < 5) return false;
-                let candleTime = Number(candle[0]);
-                if (candleTime > 0 && candleTime < 1e12) candleTime *= 1000;
-                // Exclude the candle that was already in progress at entry, because its
-                // high/low may have happened before this position existed.
-                return Number.isFinite(candleTime) && candleTime >= openedAt &&
-                    Number.isFinite(Number(candle[2])) && Number.isFinite(Number(candle[3]));
-            });
-            const isLong = position.direction === 'long';
-            const candleConfirms = relevant.some(candle => {
-                const high = Number(candle[2]);
-                const low = Number(candle[3]);
-                return isLong
-                    ? (trigger.kind === 'stop' ? low <= trigger.price : high >= trigger.price)
-                    : (trigger.kind === 'stop' ? high >= trigger.price : low <= trigger.price);
-            });
-            if (!candleConfirms) {
-                return {
-                    valid: false,
-                    checked: true,
-                    trigger,
-                    message: `Gold paper exit blocked: quote ${formatPrice(markPrice)} crossed ${trigger.label} ${formatPrice(trigger.price)}, but no 1m candle starting after entry confirmed that level. The position was not closed.`
-                };
-            }
-            return { valid: true, checked: true, trigger };
-        } catch (error) {
-            return {
-                valid: false,
-                checked: true,
-                trigger,
-                message: `Gold paper exit blocked: unable to verify ${trigger.label} ${formatPrice(trigger.price)} against 1m candle data (${error?.message || String(error)}). The position was not closed.`
-            };
-        }
-    }
-
     function managePaperPosition(markPrice) {
         const p = state.position;
         if (!p || !Number.isFinite(markPrice) || markPrice <= 0) return;
         p.markPrice = markPrice;
         p.lastMarkTime = Date.now();
-        const goldExitTrigger = p.market === 'GOLD' ? getGoldPaperExitTrigger(p, markPrice) : null;
-        // If Gold crossed a verified exit level, update peak PnL at the configured
-        // stop/target fill instead of treating an overshot polling quote as an exit.
-        if (!(goldExitTrigger && goldExitTrigger.kind === 'target')) {
-            updatePositionPnlMetrics(p, goldExitTrigger?.kind === 'stop' ? goldExitTrigger.price : markPrice);
-        }
+        updatePositionPnlMetrics(p, markPrice);
 
         const stopHit = p.direction === 'long' ? markPrice <= p.activeStop : markPrice >= p.activeStop;
         if (stopHit) {
@@ -7070,11 +6863,10 @@ setInterval(refreshMultiTimeframePanel, 60000);
             } else {
                 const qtyLeft = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
                 const realized = Number(p.realizedPnlUsd) || 0;
-                const stopFill = p.market === 'GOLD' ? Number(p.activeStop) : markPrice;
-                const remainingPnl = (p.direction === 'long' ? stopFill - p.entry : p.entry - stopFill) * qtyLeft;
+                const remainingPnl = (p.direction === 'long' ? markPrice - p.entry : p.entry - markPrice) * qtyLeft;
                 const outcome = (realized + remainingPnl) / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
                 const reason = p.hitTP1 ? 'remaining position stopped after TP1/partial targets' : 'initial stop reached';
-                closePaperPosition(outcome, reason, stopFill);
+                closePaperPosition(outcome, reason, markPrice);
             }
             return;
         }
@@ -7086,13 +6878,12 @@ setInterval(refreshMultiTimeframePanel, 60000);
             p.hitTP1 = true;
             p.targetsHit = Array.isArray(p.targetsHit) ? p.targetsHit : [];
             const tp1QtyClosed = Number(p.quantity) / 2;
-            const tp1FillPrice = p.market === 'GOLD' ? Number(p.tp1) : markPrice;
-            const tp1PnlUsd = (p.direction === 'long' ? tp1FillPrice - p.entry : p.entry - tp1FillPrice) * tp1QtyClosed;
+            const tp1PnlUsd = (p.direction === 'long' ? markPrice - p.entry : p.entry - markPrice) * tp1QtyClosed;
             p.targetsHit.push({
                 target: 'TP1',
                 targetPrice: p.tp1,
                 observedMarkPrice: markPrice,
-                price: tp1FillPrice,
+                price: markPrice,
                 time: new Date().toISOString(),
                 quantityClosed: tp1QtyClosed,
                 closedFractionOfOriginal: 0.5,
@@ -7101,11 +6892,10 @@ setInterval(refreshMultiTimeframePanel, 60000);
             p.realizedPnlUsd = (Number(p.realizedPnlUsd) || 0) + tp1PnlUsd;
             p.realizedR = p.realizedPnlUsd / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
             p.remainingQuantity = Number(p.quantity) - tp1QtyClosed;
-            updatePositionPnlMetrics(p, tp1FillPrice);
             p.activeStop = p.entry; // Existing runner stop rule remains unchanged after TP1.
             p.profitProtectionActive = false;
-            logEvent(`TP1 reached: simulated 50% fill at target ${formatPrice(tp1FillPrice)}; observed mark ${formatPrice(markPrice)}; realized PnL ${fmtUsdPnl(tp1PnlUsd)}; runner stop moved to breakeven ${formatPrice(p.entry)}.`);
-            setMessage(`TP1 reached at configured target ${formatPrice(tp1FillPrice)}. Half the paper position was booked at the target; the remaining half has its stop at entry.`);
+            logEvent(`TP1 reached: simulated 50% exit at target ${formatPrice(p.tp1)}; observed mark ${formatPrice(markPrice)}; realized PnL ${fmtUsdPnl(tp1PnlUsd)}; runner stop moved to breakeven ${formatPrice(p.entry)}.`);
+            setMessage(`TP1 reached. Half the paper position was booked using the configured TP1 target; the remaining half has its stop at entry.`);
         }
 
         // Before TP1, activate once the open gross profit can cover estimated entry + exit fees
@@ -7144,16 +6934,14 @@ setInterval(refreshMultiTimeframePanel, 60000);
             if (p[flag] || !favorable(target)) return;
             const qtyLeft = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
             const qtyToClose = qtyLeft / 2;
-            const targetFillPrice = p.market === 'GOLD' ? Number(target) : markPrice;
-            const pnl = (p.direction === 'long' ? targetFillPrice - p.entry : p.entry - targetFillPrice) * qtyToClose;
+            const pnl = (p.direction === 'long' ? markPrice - p.entry : p.entry - markPrice) * qtyToClose;
             p.realizedPnlUsd = (Number(p.realizedPnlUsd) || 0) + pnl;
             p.remainingQuantity = Math.max(0, qtyLeft - qtyToClose);
-            updatePositionPnlMetrics(p, targetFillPrice);
             p[flag] = true;
-            p[flag + 'Price'] = targetFillPrice;
+            p[flag + 'Price'] = markPrice;
             p.targetsHit = Array.isArray(p.targetsHit) ? p.targetsHit : [];
-            p.targetsHit.push({ target: label.split(' ')[0], targetPrice: targetFillPrice, observedMarkPrice: markPrice, price: targetFillPrice, time: new Date().toISOString(), quantityClosed: qtyToClose, realizedPnlUsd: pnl });
-            logEvent(`${label} reached: simulated fill at target ${formatPrice(targetFillPrice)}, observed mark ${formatPrice(markPrice)}; closed half of the remaining paper quantity; realized PnL ${fmtUsdPnl(pnl)}.`);
+            p.targetsHit.push({ target: label.split(' ')[0], targetPrice: target, observedMarkPrice: markPrice, price: markPrice, time: new Date().toISOString(), quantityClosed: qtyToClose, realizedPnlUsd: pnl });
+            logEvent(`${label} reached: target ${formatPrice(target)}, observed mark ${formatPrice(markPrice)}; closed half of the remaining paper quantity; realized PnL ${fmtUsdPnl(pnl)}.`);
         };
 
         if (p.hitTP1) {
@@ -7164,18 +6952,12 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 const qtyLeft = Number.isFinite(Number(p.remainingQuantity)) ? Number(p.remainingQuantity) : Number(p.quantity);
                 // The simulated fill is the observed mark, not a copied target price.
                 // This keeps the history and PnL consistent when polling jumps past a target.
-                const tp4FillPrice = p.market === 'GOLD' ? Number(p.tp4) : markPrice;
-                const remainingPnl = (p.direction === 'long' ? tp4FillPrice - p.entry : p.entry - tp4FillPrice) * qtyLeft;
+                const remainingPnl = (p.direction === 'long' ? markPrice - p.entry : p.entry - markPrice) * qtyLeft;
                 const totalPnl = (Number(p.realizedPnlUsd) || 0) + remainingPnl;
                 p.targetsHit = Array.isArray(p.targetsHit) ? p.targetsHit : [];
-                p.targetsHit.push({ target: 'TP4', targetPrice: tp4FillPrice, observedMarkPrice: markPrice, price: tp4FillPrice, time: new Date().toISOString(), quantityClosed: qtyLeft, realizedPnlUsd: remainingPnl });
-                if (p.market === 'GOLD') {
-                    p.realizedPnlUsd = totalPnl;
-                    p.remainingQuantity = 0;
-                    updatePositionPnlMetrics(p, tp4FillPrice);
-                }
-                logEvent(`TP4 reached: simulated final fill at target ${formatPrice(tp4FillPrice)}, observed mark ${formatPrice(markPrice)}; final remaining paper quantity closed; realized PnL ${fmtUsdPnl(remainingPnl)}.`);
-                closePaperPosition(totalPnl / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD), 'TP4 final target reached; final remaining quantity closed', tp4FillPrice);
+                p.targetsHit.push({ target: 'TP4', targetPrice: p.tp4, observedMarkPrice: markPrice, price: markPrice, time: new Date().toISOString(), quantityClosed: qtyLeft, realizedPnlUsd: remainingPnl });
+                logEvent(`TP4 reached: final target ${formatPrice(p.tp4)}, observed mark ${formatPrice(markPrice)}; final remaining paper quantity closed; realized PnL ${fmtUsdPnl(remainingPnl)}.`);
+                closePaperPosition(totalPnl / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD), 'TP4 final target reached; final remaining quantity closed', markPrice);
                 return;
             }
         }
@@ -7452,8 +7234,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
             return;
         }
         state.busy = true;
-        let goldExitValidationBlocked = false;
-        let goldExitValidationMessage = '';
         try {
             // Manage an existing paper position first, even if new entries were paused.
             // Refresh structure relative to the latest mark while a trade is open. Without this,
@@ -7465,24 +7245,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     mark = currentPrice;
                 } else {
                     mark = await fetchPriceForMarket(positionMarket);
-                }
-                // Gold paper exits must be corroborated by 1m OHLC after entry.
-                // This prevents a bad/stale quote from fabricating TP/SL fills or PnL.
-                if (state.position && positionMarket === 'GOLD') {
-                    const validation = await validateGoldPaperExitMark(state.position, mark);
-                    if (!validation.valid) {
-                        goldExitValidationBlocked = true;
-                        goldExitValidationMessage = validation.message;
-                        const warningKey = `${validation.trigger?.kind || 'feed'}:${validation.trigger?.price || 'unknown'}`;
-                        const lastWarningKey = state.position.lastGoldExitWarningKey;
-                        const lastWarningAt = Number(state.position.lastGoldExitWarningAt) || 0;
-                        if (warningKey !== lastWarningKey || Date.now() - lastWarningAt > 60000) {
-                            logEvent(validation.message);
-                            state.position.lastGoldExitWarningKey = warningKey;
-                            state.position.lastGoldExitWarningAt = Date.now();
-                        }
-                        setMessage(goldExitValidationMessage);
-                    }
                 }
                 // Early reversal protection uses only confirmed, closed 5-minute candles.
                 if (state.earlyReversalProtection && state.position && Date.now() - state.lastPositionReversalFetch >= 20000) {
@@ -7496,7 +7258,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                         logEvent(`Early Reversal Protection waiting for validated 5m candles: ${reversalError.message || reversalError}`);
                     }
                 }
-                if (!goldExitValidationBlocked) managePaperPosition(mark);
+                managePaperPosition(mark);
 
                 if (state.position) {
                     try {
@@ -7557,11 +7319,9 @@ setInterval(refreshMultiTimeframePanel, 60000);
                         const currentSignalDirection = directionFromSignal(lastScalpSignal);
                         const oppositeSignal = currentSignalDirection && currentSignalDirection !== openDirection;
                         const trendLabel = state.trend ? state.trend.label : 'Unavailable';
-                        setMessage(goldExitValidationBlocked
-                            ? goldExitValidationMessage
-                            : (oppositeSignal
-                                ? `Managing existing PAPER ${openDirection.toUpperCase()} opened at ${formatPrice(state.position.entry)}. Current dashboard ECI is ${lastScalpSignal}, opposite to this position; signals do not auto-close or reverse an open trade. No new entry will be considered until this position closes. 1m WMA: ${trendLabel}.`
-                                : `Managing existing PAPER ${openDirection.toUpperCase()} opened at ${formatPrice(state.position.entry)}. Current dashboard ECI: ${lastScalpSignal || 'No active signal'}. 1m WMA: ${trendLabel}. The position remains subject to its simulated stop/targets; no second position is opened.`));
+                        setMessage(oppositeSignal
+                            ? `Managing existing PAPER ${openDirection.toUpperCase()} opened at ${formatPrice(state.position.entry)}. Current dashboard ECI is ${lastScalpSignal}, opposite to this position; signals do not auto-close or reverse an open trade. No new entry will be considered until this position closes. 1m WMA: ${trendLabel}.`
+                            : `Managing existing PAPER ${openDirection.toUpperCase()} opened at ${formatPrice(state.position.entry)}. Current dashboard ECI: ${lastScalpSignal || 'No active signal'}. 1m WMA: ${trendLabel}. The position remains subject to its simulated stop/targets; no second position is opened.`);
                     }
                 }
                 if (state.position || !state.enabled) return;
@@ -7907,81 +7667,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
         renderUi();
     }
 
-    async function copyPaperResults() {
-        const starting = Number(state.startingFundingUsd) || 0;
-        const netPnl = Number(state.netPnlUsd) || 0;
-        const open = state.position;
-        let openPnl = 0;
-        if (open) {
-            const openMark = Number(open.markPrice) > 0 ? Number(open.markPrice) : Number(open.entry);
-            const remainingQty = Number.isFinite(Number(open.remainingQuantity)) ? Number(open.remainingQuantity) : Number(open.quantity) || 0;
-            const floating = (open.direction === 'long' ? openMark - Number(open.entry) : Number(open.entry) - openMark) * remainingQty;
-            openPnl = (Number(open.realizedPnlUsd) || 0) + floating;
-        }
-        const equity = starting + netPnl + openPnl;
-        const summary = [
-            'PAPER TRADING ACCOUNT SUMMARY',
-            `Starting funding USD: ${starting.toFixed(2)}`,
-            `Cumulative realized PnL USD: ${netPnl.toFixed(2)}`,
-            `Estimated account equity USD (closed + open paper PnL): ${equity.toFixed(2)}`,
-            `Cumulative R: ${(Number(state.netR) || 0).toFixed(2)}R`,
-            `Closed trades: ${state.closedTrades.length}`,
-            `Wins: ${state.wins} | Losses: ${state.losses}`,
-            open ? `Open position: ${marketName(open.market)} ${String(open.direction || '').toUpperCase()} | Entry ${Number(open.entry).toFixed(2)} | Last recorded mark ${Number(open.markPrice).toFixed(2)} | Combined open-trade PnL USD ${openPnl.toFixed(2)}` : 'Open position: none',
-            '',
-            'CLOSED PAPER TRADE HISTORY (tab-separated)',
-            ['Closed At', 'Market', 'Side', 'Entry', 'Exit', 'Entry Notional USD', 'Leverage Model', 'Result R', 'Net PnL USD', 'Targets Hit (target price; observed mark)', 'Reason'].join('\t')
-        ];
-        const rows = state.closedTrades.map(trade => {
-            const closed = parseDate(trade.closedAt).toISOString();
-            const targets = Array.isArray(trade.targetsHit) && trade.targetsHit.length
-                ? trade.targetsHit.map(t => `${t.target}: target ${Number(t.targetPrice ?? t.price).toFixed(2)}, observed ${Number(t.observedMarkPrice ?? t.price).toFixed(2)}`).join(' | ')
-                : 'No targets recorded';
-            return [
-                closed,
-                marketName(trade.market),
-                String(trade.direction || '').toUpperCase(),
-                Number(trade.entry).toFixed(2),
-                Number(trade.exit).toFixed(2),
-                (Number(trade.notionalExposureAtEntry) || 0).toFixed(2),
-                '10x paper model',
-                (Number(trade.outcomeR) || 0).toFixed(2),
-                (Number(trade.cashPnlUsd) || 0).toFixed(2),
-                targets,
-                String(trade.reason || '').replace(/[\t\r\n]+/g, ' ')
-            ].join('\t');
-        });
-        const output = [...summary, ...rows].join('\n');
-        try {
-            if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
-                await navigator.clipboard.writeText(output);
-            } else {
-                throw new Error('Clipboard API unavailable');
-            }
-            setMessage(`Copied account summary and all ${state.closedTrades.length} closed paper trades. Paste the result directly into ChatGPT.`);
-            logEvent(`Copied paper account summary and ${state.closedTrades.length} closed trades to clipboard.`);
-        } catch (error) {
-            const textarea = document.createElement('textarea');
-            textarea.value = output;
-            textarea.setAttribute('readonly', '');
-            textarea.style.position = 'fixed';
-            textarea.style.opacity = '0';
-            textarea.style.pointerEvents = 'none';
-            document.body.appendChild(textarea);
-            textarea.select();
-            let copied = false;
-            try { copied = document.execCommand('copy'); } catch (_) {}
-            textarea.remove();
-            if (copied) {
-                setMessage(`Copied account summary and all ${state.closedTrades.length} closed paper trades. Paste the result directly into ChatGPT.`);
-                logEvent(`Copied paper account summary and ${state.closedTrades.length} closed trades to clipboard.`);
-            } else {
-                setMessage('Clipboard access was blocked. Use Export CSV to share the complete paper trade history.');
-            }
-        }
-        renderUi();
-    }
-
     function exportHistoryCsv() {
         if (!state.closedTrades.length) {
             setMessage('There are no closed paper trades to export yet.');
@@ -8291,10 +7976,27 @@ setInterval(refreshMultiTimeframePanel, 60000);
     });
     const clear = $('demoRobotClearLog');
     if (clear) clear.addEventListener('click', clearLog);
-    const copyResultsButton = $('demoRobotCopyResults');
-    if (copyResultsButton) copyResultsButton.addEventListener('click', copyPaperResults);
     const exportButton = $('demoRobotExportHistory');
     if (exportButton) exportButton.addEventListener('click', exportHistoryCsv);
+    const copyModelButton = $('demoRobotCopyResults');
+    if (copyModelButton) copyModelButton.addEventListener('click', async () => {
+        const modelText = [
+            'Dashboard Strategy Model',
+            'Entry: 15-minute ECI direction + 1-minute WMA 100/200 agreement + confirmed 15-minute swing level + closed 1-minute rejection candle.',
+            'BTC hourly guard: near a previous closed 1-hour high/low, wait for a 15-minute pullback and closed 15-minute rejection/continuation confirmation.',
+            'Stop-loss: set by the active strategy at trade entry; this button does not change stop placement.',
+            'Live trading: BTC-USDT only; live mode remains OFF unless manually enabled. Gold and Silver remain paper-only.',
+            'Live sizing: user-selected margin allocation and maximum USDT loss budget; BingX minimum order notional is 10 USDT.'
+        ].join('\n');
+        try {
+            if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(modelText);
+            else { const area = document.createElement('textarea'); area.value = modelText; area.style.position = 'fixed'; area.style.opacity = '0'; document.body.appendChild(area); area.select(); const ok = document.execCommand('copy'); area.remove(); if (!ok) throw new Error('Clipboard copy was not available.'); }
+            copyModelButton.textContent = 'Model Copied';
+            setTimeout(() => { copyModelButton.textContent = 'Copy Model'; }, 1800);
+        } catch (error) {
+            setMessage('Could not copy the model summary. Your browser may have blocked clipboard access.');
+        }
+    });
 
     // Tick-level BTC mark updates for the paper position only. Entry decisions remain candle-confirmed.
     let btcMarkSocket = null;
@@ -8350,8 +8052,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
     renderUi();
     savePersistentState();
     if (state.enabled || state.position) cycle();
-    refreshSupportResistanceDisplay();
-    setInterval(refreshSupportResistanceDisplay, STRUCTURE_REFRESH_MS);
     setInterval(cycle, ROBOT_POLL_MS);
 })();
 </script>
@@ -8479,8 +8179,10 @@ setInterval(refreshMultiTimeframePanel, 60000);
     if (error) throw error;
     const session = data && data.session;
     if (!session?.access_token) throw new Error("Live order cancelled: authenticated session is missing.");
-    if (String(position.market).toUpperCase() !== "BTC") {
-      throw new Error("Live order blocked: only BTC-USDT has been enabled. Gold and Silver remain paper-only until their BingX contracts are verified.");
+    const liveMarket = String(position.market || "").trim().toUpperCase().replace(/\s+/g, "");
+    const isBtcUsdt = liveMarket === "BTC" || liveMarket === "BTC-USDT" || liveMarket === "BTC/USDT" || liveMarket === "BTCUSDT";
+    if (!isBtcUsdt) {
+      throw new Error(`Live order blocked: this dashboard only supports BTC-USDT live orders. Detected market: ${liveMarket || "unknown"}. Gold and Silver remain paper-only.`);
     }
     const stopDistance = Math.abs(Number(position.entry) - Number(position.initialStop));
     if (!Number.isFinite(stopDistance) || stopDistance <= 0) throw new Error("Live order blocked: invalid stop distance.");
@@ -8491,10 +8193,11 @@ setInterval(refreshMultiTimeframePanel, 60000);
     if (!Number.isFinite(liveAllocationUsd) || liveAllocationUsd < 2) {
       throw new Error("Live order blocked: margin allocation must be at least $2 USDT.");
     }
-    if (!Number.isFinite(liveRiskUsd) || liveRiskUsd < 0.20 || liveRiskUsd > 0.20) {
-      throw new Error("Live order blocked: maximum stop-loss risk is fixed at $0.20 for this initial test.");
+    if (!Number.isFinite(liveRiskUsd) || liveRiskUsd <= 0) {
+      throw new Error("Live order blocked: enter a maximum loss amount greater than 0 USDT.");
     }
-    const liveNotionalUsd = liveAllocationUsd * 9;
+    const liveLeverage = 10;
+    const liveNotionalUsd = liveAllocationUsd * liveLeverage;
     const maxQuantityByRisk = liveRiskUsd / stopDistance;
     const maxQuantityByMargin = liveNotionalUsd / Number(position.entry);
     const maxPermittedQuantity = Math.min(maxQuantityByRisk, maxQuantityByMargin);
@@ -8504,10 +8207,10 @@ setInterval(refreshMultiTimeframePanel, 60000);
     if (liveQuantity * Number(position.entry) < 10) {
       const minimumNotionalQuantity = Math.ceil((10 / Number(position.entry)) * 10000 - 1e-9) / 10000;
       if (minimumNotionalQuantity <= maxPermittedQuantity + 1e-9) liveQuantity = minimumNotionalQuantity;
-      else throw new Error("Live order blocked: BingX minimum order is 10 USDT, but this stop distance cannot satisfy both the $0.20 risk cap and the selected margin at 9×.");
+      else throw new Error("Live order blocked: BingX minimum order is 10 USDT, but this stop distance cannot satisfy both your selected risk budget and margin at 10×.");
     }
     if (!Number.isFinite(liveQuantity) || liveQuantity <= 0) throw new Error("Live order blocked: calculated BTC quantity is below the supported minimum.");
-    if (liveQuantity * stopDistance > liveRiskUsd + 1e-8) throw new Error("Live order blocked: minimum tradable BTC quantity would exceed the $0.20 initial stop-risk cap.");
+    if (liveQuantity * stopDistance > liveRiskUsd + 1e-8) throw new Error("Live order blocked: minimum tradable BTC quantity would exceed your selected initial stop-risk budget.");
     if (liveQuantity * Number(position.entry) < 10 - 1e-8) throw new Error("Live order blocked: BingX requires at least 10 USDT order notional.");
     const response = await fetch(WORKER_AUTH_URL.replace("?auth=supabase", "?live=order"), {
       method: "POST", cache: "no-store",
@@ -8517,7 +8220,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
         quantity: liveQuantity, entryPrice: position.entry, stopLoss: position.initialStop,
         takeProfit: position.tp2, orderType: position.liveOrderType || "MARKET",
         limitPrice: position.liveLimitPrice || null, maxRiskUsd: liveRiskUsd,
-        marginAllocationUsd: liveAllocationUsd, leverage: 9,
+        marginAllocationUsd: liveAllocationUsd, leverage: liveLeverage,
         signalTimestamp: Number(position.confirmTime || Date.now())
       })
     });
@@ -9007,6 +8710,4 @@ setInterval(refreshMultiTimeframePanel, 60000);
 
 </body>
 </html>
-
-
-Updated: 6:54PM
+updated:9:52 AM
