@@ -7470,6 +7470,22 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 state.sidewaysPaused = false;
             }
 
+            // Gold LONG quality gate: mirror the SHORT-side directional confirmation.
+            // A Gold LONG must have a CLOSED 1m candle above both WMA100 and WMA200.
+            // This filters bullish ECI/WMA-cross setups where price is still below the
+            // moving averages, a common weak/reversal-prone condition in choppy markets.
+            // The general sideways filter above still applies to every automatic direction.
+            // Existing positions and their SL/TP/protection management are not affected.
+            if (market === 'GOLD' && signalDirection === 'long') {
+                const latestClose = Number(latestClosed?.[4]);
+                const upperWma = Math.max(trend.wma100, trend.wma200);
+                if (!Number.isFinite(latestClose) || !Number.isFinite(upperWma) || latestClose <= upperWma) {
+                    if (state.pending) resetPending('Gold LONG paused: latest closed 1m candle is not above both WMA100 and WMA200');
+                    setMessage('GOLD LONG FILTER: waiting for a closed 1m candle above both WMA100 and WMA200. Existing position protection remains active.');
+                    return;
+                }
+            }
+
             // Force Limit Entry: use the close of a fully closed 5-minute candle as the limit price.
             // A refresh request waits for the next 5-minute candle to finish before recalculating.
             if (state.forceLimitRequest && !state.position && !state.pending) {
