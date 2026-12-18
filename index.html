@@ -2204,7 +2204,7 @@ a{color:#68dfff!important}
                     <div id="demoPositionSubtitle" class="demo-position-subtitle">Waiting for simulated position data…</div>
                 </div>
                 <div class="demo-position-pnl-wrap">
-                    <div class="demo-position-pnl-label">Total Open PnL · USD</div>
+                    <div class="demo-position-pnl-label">Open PnL (remaining quantity) · USD</div>
                     <div id="demoPositionPnl" class="demo-position-pnl neutral">$0.00</div>
                     <div class="demo-position-subtitle" style="margin-top:5px;line-height:1.65;">
                         Position ROI: <strong id="demoPositionRoi">0.00%</strong><br>
@@ -2334,8 +2334,16 @@ a{color:#68dfff!important}
                 <tbody id="demoRobotHistoryBody"><tr><td colspan="11" class="demo-history-empty">No closed demo trades recorded yet.</td></tr></tbody>
             </table>
         </div>
+        <div class="section-title" style="font-size:14px; margin-top:16px;">Partial TP Realizations</div>
+        <div id="demoRobotPartialHistorySummary" class="demo-history-status">Each partial target close is recorded here and credited to Closed PnL (USD) immediately.</div>
+        <div class="demo-history-wrap">
+            <table class="demo-history-table" style="min-width:760px;">
+                <thead><tr><th>Realized At</th><th>Market</th><th>Side</th><th>Target</th><th>Quantity Closed</th><th>Fill Price</th><th>Realized PnL</th><th>Record</th></tr></thead>
+                <tbody id="demoRobotPartialHistoryBody"><tr><td colspan="8" class="demo-history-empty">No partial target profits recorded yet.</td></tr></tbody>
+            </table>
+        </div>
         <div class="demo-robot-footnote">
-            Standard mode: ECI direction must match the 1-minute WMA trend, then a closed 1-minute rejection candle confirms the 15-minute swing level. BTC entries near the previous closed 1-hour high/low also require a recent 15-minute pullback and a closed 15-minute rejection/continuation candle. Optional Paper Limit Entry mode skips the rejection-candle requirement and simulates a limit at the nearest confirmed support/resistance (or a nearby manual override); it is higher risk and expires after 30 minutes. Support/resistance stays fixed as price moves, changing only if crossed/invalidated or replaced by a newer confirmed, closer swing. Demo sizing uses the configured margin allocation × 10 leverage for paper trades. Maximum initial stop risk is shown as a warning threshold and does not reduce paper quantity; actual risk can exceed it. Estimated margin is not an exchange simulation and liquidation is not modeled. USD PnL is an estimate and excludes fees, spread, slippage and instrument-specific contract sizing. Gold TP1 is $5.00 from entry and closes 50%; other markets retain TP1 at 2R. After TP1, the runner stop moves to entry. For Gold, TP1 is $5.00 from entry and closes 50%; TP2 at 0.45% and TP3 at 0.52% each close half of the remaining quantity; TP4 at 3R closes the final remainder. Paper target fills are booked at their configured target levels, and Gold stop/target exits are blocked unless a 1-minute candle starting after entry confirms that the relevant level was crossed. The observed mark is retained separately in target history for audit. These targets are independent of candle structure and apply to paper position management only. State, pending setup/order, levels, open position and trade history are saved locally and an active robot resumes on refresh. JavaScript cannot monitor trades while the browser/page is closed; it resumes only when the dashboard is open again. BTC open-position mark and floating PnL use a public mark-price WebSocket when available; entry decisions still require closed candles. Other market marks continue to use the existing polling feed. Paper trading only; no exchange orders are sent. Custom assets are not enabled in this test.
+            Standard mode: ECI direction must match the 1-minute WMA trend, then a closed 1-minute rejection candle confirms the 15-minute swing level. BTC entries near the previous closed 1-hour high/low also require a recent 15-minute pullback and a closed 15-minute rejection/continuation candle. Optional Paper Limit Entry mode skips the rejection-candle requirement and simulates a limit at the nearest confirmed support/resistance (or a nearby manual override); it is higher risk and expires after 30 minutes. Support/resistance stays fixed as price moves, changing only if crossed/invalidated or replaced by a newer confirmed, closer swing. Demo sizing uses the configured margin allocation × 10 leverage for paper trades. Maximum initial stop risk is shown as a warning threshold and does not reduce paper quantity; actual risk can exceed it. Estimated margin is not an exchange simulation and liquidation is not modeled. USD PnL is an estimate and excludes fees, spread, slippage and instrument-specific contract sizing. Gold TP1 is $5.00 from entry and closes 20% of the original position; other markets retain TP1 at 2R. After TP1, the runner stop moves to entry. For Gold, TP1–TP4 are $5, $10, $15, and $20 from entry and each closes 20% of the original quantity; the final 20% remains as a runner. Other markets retain their existing target prices. Paper target fills are booked at their configured target levels, and Gold stop/target exits are blocked unless a 1-minute candle starting after entry confirms that the relevant level was crossed. The observed mark is retained separately in target history for audit. These targets are independent of candle structure and apply to paper position management only. State, pending setup/order, levels, open position and trade history are saved locally and an active robot resumes on refresh. JavaScript cannot monitor trades while the browser/page is closed; it resumes only when the dashboard is open again. BTC open-position mark and floating PnL use a public mark-price WebSocket when available; entry decisions still require closed candles. Other market marks continue to use the existing polling feed. Paper trading only; no exchange orders are sent. Custom assets are not enabled in this test.
         </div>
     </div>
 
@@ -5747,6 +5755,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
         trend: null,
         logs: [],
         closedTrades: [],
+        partialProfitHistory: [],
         wins: 0,
         losses: 0,
         netR: 0,
@@ -5883,6 +5892,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 advancedManualResult: state.advancedManualResult,
                 position: state.position,
                 closedTrades: state.closedTrades.slice(-MAX_SAVED_CLOSED_TRADES),
+                partialProfitHistory: state.partialProfitHistory.slice(-MAX_SAVED_CLOSED_TRADES),
                 wins: state.wins,
                 losses: state.losses,
                 netR: state.netR,
@@ -5896,7 +5906,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
             };
             localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
             const status = $('demoRobotHistorySummary');
-            if (status) status.textContent = `Auto-saved locally · ${state.closedTrades.length} closed trades · cumulative ${fmtUsdPnl(state.netPnlUsd)} (${fmtR(state.netR)}). Saved history is specific to this browser and site origin.`;
+            if (status) status.textContent = `Auto-saved locally · ${state.closedTrades.length} closed trades · ${state.partialProfitHistory.length} partial TP events · cumulative ${fmtUsdPnl(state.netPnlUsd)} (${fmtR(state.netR)}). Saved history is specific to this browser and site origin.`;
             return true;
         } catch (error) {
             const status = $('demoRobotHistorySummary');
@@ -5970,6 +5980,9 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     closedAt: parseDate(trade.closedAt)
                 }))
                 : [];
+            state.partialProfitHistory = Array.isArray(saved.partialProfitHistory)
+                ? saved.partialProfitHistory.slice(-MAX_SAVED_CLOSED_TRADES).map(item => ({ ...item, realizedAt: parseDate(item.realizedAt) }))
+                : [];
             state.wins = Number.isFinite(Number(saved.wins)) ? Number(saved.wins) : state.closedTrades.filter(t => Number(t.outcomeR) > 0).length;
             state.losses = Number.isFinite(Number(saved.losses)) ? Number(saved.losses) : state.closedTrades.filter(t => Number(t.outcomeR) < 0).length;
             state.netR = Number.isFinite(Number(saved.netR)) ? Number(saved.netR) : state.closedTrades.reduce((sum, t) => sum + (Number(t.outcomeR) || 0), 0);
@@ -6012,6 +6025,15 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     profitProtectionActive: Boolean(p.profitProtectionActive),
                     profitProtectionStop: Number(p.profitProtectionStop) > 0 ? Number(p.profitProtectionStop) : null
                 };
+                // Reconcile legacy saved partial targets that were tracked inside the
+                // open position but had not yet been credited to Closed PnL (USD).
+                state.position.partialPnlBookedTargets = Array.isArray(state.position.partialPnlBookedTargets) ? state.position.partialPnlBookedTargets : [];
+                for (const targetEvent of (Array.isArray(state.position.targetsHit) ? state.position.targetsHit : [])) {
+                    const targetName = String(targetEvent.target || '');
+                    if (targetName && !state.position.partialPnlBookedTargets.includes(targetName) && Number.isFinite(Number(targetEvent.realizedPnlUsd))) {
+                        bookPartialProfit(state.position, targetEvent, { migrated: true });
+                    }
+                }
                 state.positionStructureClosed = [];
                 state.lastPositionStructureFetch = 0;
                 state.message = state.enabled
@@ -6058,6 +6080,78 @@ setInterval(refreshMultiTimeframePanel, 60000);
             message.textContent = item.message;
             li.append(time, message);
             list.append(li);
+        }
+    }
+
+    function bookPartialProfit(position, targetEvent, options = {}) {
+        if (!position || !targetEvent) return;
+        position.partialPnlBookedTargets = Array.isArray(position.partialPnlBookedTargets) ? position.partialPnlBookedTargets : [];
+        const targetName = String(targetEvent.target || 'TP');
+        if (position.partialPnlBookedTargets.includes(targetName)) return;
+        const pnl = Number(targetEvent.realizedPnlUsd) || 0;
+        const risk = Math.max(0.01, Number(position.riskUsd) || DEMO_RISK_USD);
+        state.partialProfitHistory.push({
+            realizedAt: parseDate(targetEvent.time || new Date()),
+            market: position.market,
+            direction: position.direction,
+            entry: Number(position.entry),
+            target: targetName,
+            targetPrice: Number(targetEvent.targetPrice ?? targetEvent.price),
+            observedMarkPrice: Number(targetEvent.observedMarkPrice ?? targetEvent.price),
+            quantityClosed: Number(targetEvent.quantityClosed) || 0,
+            realizedPnlUsd: pnl,
+            reason: options.migrated ? 'Recovered from saved open position; credited once during history update.' : `${targetName} reached; partial paper profit realized.`,
+            migrated: Boolean(options.migrated)
+        });
+        position.partialPnlBookedTargets.push(targetName);
+        // Partial realized PnL enters account totals immediately. The final trade close
+        // later adds only the remaining position PnL, preventing double-counting.
+        state.netPnlUsd += pnl;
+        state.netR += pnl / risk;
+        state.partialProfitHistory = state.partialProfitHistory.slice(-MAX_SAVED_CLOSED_TRADES);
+    }
+
+    function renderPartialHistory() {
+        const body = $('demoRobotPartialHistoryBody');
+        if (!body) return;
+        body.replaceChildren();
+        const items = state.partialProfitHistory.slice(-50).reverse();
+        if (!items.length) {
+            const row = document.createElement('tr');
+            const cell = document.createElement('td');
+            cell.colSpan = 8;
+            cell.className = 'demo-history-empty';
+            cell.textContent = 'No partial target profits recorded yet.';
+            row.append(cell);
+            body.append(row);
+        } else {
+            for (const item of items) {
+                const row = document.createElement('tr');
+                const realizedAt = parseDate(item.realizedAt);
+                const pnl = Number(item.realizedPnlUsd) || 0;
+                const values = [
+                    realizedAt.toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+                    marketName(item.market),
+                    String(item.direction || '').toUpperCase(),
+                    `${item.target} @ ${formatPrice(Number(item.targetPrice))}`,
+                    fmtQuantity(Number(item.quantityClosed) || 0),
+                    formatPrice(Number(item.targetPrice)),
+                    fmtUsdPnl(pnl),
+                    String(item.reason || 'Partial target realized')
+                ];
+                values.forEach((value, index) => {
+                    const cell = document.createElement('td');
+                    cell.textContent = value;
+                    if (index === 6) cell.className = pnl > 0 ? 'demo-history-positive' : (pnl < 0 ? 'demo-history-negative' : '');
+                    row.append(cell);
+                });
+                body.append(row);
+            }
+        }
+        const status = $('demoRobotPartialHistorySummary');
+        if (status) {
+            const total = state.partialProfitHistory.reduce((sum, item) => sum + (Number(item.realizedPnlUsd) || 0), 0);
+            status.textContent = `${state.partialProfitHistory.length} partial TP events · ${fmtUsdPnl(total)} realized across these events · each event is credited to Closed PnL (USD) once.`;
         }
     }
 
@@ -6311,7 +6405,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 const mark = Number(pos.markPrice) || Number(pos.entry);
                 const qty = Number.isFinite(pos.remainingQuantity) ? pos.remainingQuantity : pos.quantity;
                 const floating = (pos.direction === 'long' ? mark - Number(pos.entry) : Number(pos.entry) - mark) * qty;
-                openPositionPnl = (Number(pos.realizedPnlUsd) || 0) + floating;
+                openPositionPnl = floating;
             }
             const equity = state.startingFundingUsd + state.netPnlUsd + openPositionPnl;
             equityEl.textContent = `$${equity.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})}`;
@@ -6346,7 +6440,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 const remainingQty = Number.isFinite(p.remainingQuantity) ? p.remainingQuantity : p.quantity;
                 const floatingPnl = (p.direction === 'long' ? mark - p.entry : p.entry - mark) * remainingQty;
                 const pnlMetrics = updatePositionPnlMetrics(p, mark);
-                const totalOpenPnl = (Number(p.realizedPnlUsd) || 0) + floatingPnl;
+                const totalOpenPnl = floatingPnl;
                 const pnlEl = $('demoPositionPnl');
                 const titleEl = $('demoPositionTitle');
                 const subtitleEl = $('demoPositionSubtitle');
@@ -6354,7 +6448,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     titleEl.textContent = p.direction === 'long' ? 'OPEN PAPER POSITION · LONG' : 'OPEN PAPER POSITION · SHORT';
                     titleEl.className = 'demo-position-title demo-position-side ' + p.direction;
                 }
-                if (subtitleEl) subtitleEl.textContent = `${marketName(p.market)} · ${p.hitTP1 ? 'TP1 reached · 50% closed' : 'Position open'} · Live BTC mark when WebSocket is available; other feeds use polling`;
+                if (subtitleEl) subtitleEl.textContent = `${marketName(p.market)} · ${p.hitTP1 ? 'TP1 reached · 20% closed' : 'Position open'} · Live BTC mark when WebSocket is available; other feeds use polling`;
                 if (pnlEl) {
                     pnlEl.textContent = fmtUsdPnl(totalOpenPnl);
                     pnlEl.className = 'demo-position-pnl ' + (totalOpenPnl > 0 ? 'positive' : (totalOpenPnl < 0 ? 'negative' : 'neutral'));
@@ -6419,6 +6513,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
             }
         }
         renderHistory();
+        renderPartialHistory();
         savePersistentState();
     }
 
@@ -6802,10 +6897,12 @@ setInterval(refreshMultiTimeframePanel, 60000);
             closedAt: new Date()
         };
         state.closedTrades.push(closed);
-        state.netR += outcomeR;
-        state.netPnlUsd += cashPnlUsd;
-        if (outcomeR > 0) state.wins++;
-        else if (outcomeR < 0) state.losses++;
+        const alreadyBookedPartialPnl = Number(p.realizedPnlUsd) || 0;
+        const remainingPnlForAccount = cashPnlUsd - alreadyBookedPartialPnl;
+        state.netR += remainingPnlForAccount / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
+        state.netPnlUsd += remainingPnlForAccount;
+        if (cashPnlUsd > 0) state.wins++;
+        else if (cashPnlUsd < 0) state.losses++;
         state.position = null;
         state.earlyReversalRetestSetup = null;
         state.lastEarlyReversalCandleTime = 0;
@@ -6841,8 +6938,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
             leverageModel: '10x_paper_model', reason: `manual close | Peak PnL ${fmtUsdPnl(peakPnlUsd)}; exit PnL ${fmtUsdPnl(cashPnlUsd)}; giveback from peak ${fmtUsdAmount(givebackFromPeakUsd)}`, openedAt: p.openedAt, closedAt: new Date()
         };
         state.closedTrades.push(closed);
-        state.netR += outcomeR;
-        state.netPnlUsd += cashPnlUsd;
+        state.netR += floating / riskUsd;
+        state.netPnlUsd += floating;
         if (cashPnlUsd > 0) state.wins++; else if (cashPnlUsd < 0) state.losses++;
         state.position = null;
         state.earlyReversalRetestSetup = null;
@@ -7086,7 +7183,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
             const tp1QtyClosed = Math.min(Number(p.remainingQuantity) || Number(p.quantity), Number(p.quantity) * 0.20);
             const tp1FillPrice = p.market === 'GOLD' ? Number(p.tp1) : markPrice;
             const tp1PnlUsd = (p.direction === 'long' ? tp1FillPrice - p.entry : p.entry - tp1FillPrice) * tp1QtyClosed;
-            p.targetsHit.push({
+            const tp1Event = {
                 target: 'TP1',
                 targetPrice: p.tp1,
                 observedMarkPrice: markPrice,
@@ -7095,15 +7192,17 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 quantityClosed: tp1QtyClosed,
                 closedFractionOfOriginal: 0.2,
                 realizedPnlUsd: tp1PnlUsd
-            });
+            };
+            p.targetsHit.push(tp1Event);
             p.realizedPnlUsd = (Number(p.realizedPnlUsd) || 0) + tp1PnlUsd;
+            bookPartialProfit(p, tp1Event);
             p.realizedR = p.realizedPnlUsd / Math.max(0.01, Number(p.riskUsd) || DEMO_RISK_USD);
             p.remainingQuantity = Number(p.quantity) - tp1QtyClosed;
             updatePositionPnlMetrics(p, tp1FillPrice);
             p.activeStop = p.entry; // Existing runner stop rule remains unchanged after TP1.
             p.profitProtectionActive = false;
-            logEvent(`TP1 reached: simulated 20% fill at target ${formatPrice(tp1FillPrice)}; observed mark ${formatPrice(markPrice)}; realized PnL ${fmtUsdPnl(tp1PnlUsd)}; remaining position stop moved to breakeven ${formatPrice(p.entry)}.`);
-            setMessage(`TP1 reached at ${formatPrice(tp1FillPrice)}. 20% of the original paper position was booked; the remaining position has its stop at entry.`);
+            logEvent(`TP1 reached: simulated 20% fill at target ${formatPrice(tp1FillPrice)}; observed mark ${formatPrice(markPrice)}; realized PnL ${fmtUsdPnl(tp1PnlUsd)} was added to Closed PnL (USD); remaining position stop moved to breakeven ${formatPrice(p.entry)}.`);
+            setMessage(`TP1 reached at ${formatPrice(tp1FillPrice)}. Realized profit ${fmtUsdPnl(tp1PnlUsd)} was added to Closed PnL (USD); 20% was closed and the remaining position stop moved to entry.`);
         }
 
         // Before TP1, activate once the open gross profit can cover estimated entry + exit fees
@@ -7150,8 +7249,10 @@ setInterval(refreshMultiTimeframePanel, 60000);
             p[flag] = true;
             p[flag + 'Price'] = targetFillPrice;
             p.targetsHit = Array.isArray(p.targetsHit) ? p.targetsHit : [];
-            p.targetsHit.push({ target: label.split(' ')[0], targetPrice: targetFillPrice, observedMarkPrice: markPrice, price: targetFillPrice, time: new Date().toISOString(), quantityClosed: qtyToClose, realizedPnlUsd: pnl });
-            logEvent(`${label} reached: simulated fill at target ${formatPrice(targetFillPrice)}, observed mark ${formatPrice(markPrice)}; closed 20% of original paper quantity; realized PnL ${fmtUsdPnl(pnl)}.`);
+            const targetEvent = { target: label.split(' ')[0], targetPrice: targetFillPrice, observedMarkPrice: markPrice, price: targetFillPrice, time: new Date().toISOString(), quantityClosed: qtyToClose, closedFractionOfOriginal: 0.2, realizedPnlUsd: pnl };
+            p.targetsHit.push(targetEvent);
+            bookPartialProfit(p, targetEvent);
+            logEvent(`${label} reached: simulated fill at target ${formatPrice(targetFillPrice)}, observed mark ${formatPrice(markPrice)}; closed 20% of original paper quantity; realized PnL ${fmtUsdPnl(pnl)} was added to Closed PnL (USD).`);
         };
 
         if (p.hitTP1) {
@@ -7897,7 +7998,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
             const openMark = Number(open.markPrice) > 0 ? Number(open.markPrice) : Number(open.entry);
             const remainingQty = Number.isFinite(Number(open.remainingQuantity)) ? Number(open.remainingQuantity) : Number(open.quantity) || 0;
             const floating = (open.direction === 'long' ? openMark - Number(open.entry) : Number(open.entry) - openMark) * remainingQty;
-            openPnl = (Number(open.realizedPnlUsd) || 0) + floating;
+            openPnl = floating;
         }
         const equity = starting + netPnl + openPnl;
         const summary = [
@@ -7907,8 +8008,9 @@ setInterval(refreshMultiTimeframePanel, 60000);
             `Estimated account equity USD (closed + open paper PnL): ${equity.toFixed(2)}`,
             `Cumulative R: ${(Number(state.netR) || 0).toFixed(2)}R`,
             `Closed trades: ${state.closedTrades.length}`,
+            `Partial TP events: ${state.partialProfitHistory.length}`,
             `Wins: ${state.wins} | Losses: ${state.losses}`,
-            open ? `Open position: ${marketName(open.market)} ${String(open.direction || '').toUpperCase()} | Entry ${Number(open.entry).toFixed(2)} | Last recorded mark ${Number(open.markPrice).toFixed(2)} | Combined open-trade PnL USD ${openPnl.toFixed(2)}` : 'Open position: none',
+            open ? `Open position: ${marketName(open.market)} ${String(open.direction || '').toUpperCase()} | Entry ${Number(open.entry).toFixed(2)} | Last recorded mark ${Number(open.markPrice).toFixed(2)} | Remaining-quantity floating PnL USD ${openPnl.toFixed(2)}` : 'Open position: none',
             '',
             'CLOSED PAPER TRADE HISTORY (tab-separated)',
             ['Closed At', 'Market', 'Side', 'Entry', 'Exit', 'Entry Notional USD', 'Leverage Model', 'Result R', 'Net PnL USD', 'Targets Hit (target price; observed mark)', 'Reason'].join('\t')
@@ -7932,7 +8034,13 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 String(trade.reason || '').replace(/[\t\r\n]+/g, ' ')
             ].join('\t');
         });
-        const output = [...summary, ...rows].join('\n');
+        const partialRows = state.partialProfitHistory.map(item => [
+            parseDate(item.realizedAt).toISOString(), marketName(item.market), String(item.direction || '').toUpperCase(),
+            item.target, Number(item.quantityClosed) || 0, Number(item.targetPrice) || 0,
+            Number(item.realizedPnlUsd) || 0, String(item.reason || '')
+        ].join('\t'));
+        const output = [...summary, ...rows, '', 'PARTIAL TP REALIZATIONS (separate audit ledger; included in Closed PnL and final trade totals)',
+            ['Realized At', 'Market', 'Side', 'Target', 'Quantity Closed', 'Fill Price', 'Realized PnL USD', 'Reason'].join('\t'), ...partialRows].join('\n');
         try {
             if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
                 await navigator.clipboard.writeText(output);
@@ -7964,14 +8072,15 @@ setInterval(refreshMultiTimeframePanel, 60000);
     }
 
     function exportHistoryCsv() {
-        if (!state.closedTrades.length) {
-            setMessage('There are no closed paper trades to export yet.');
+        if (!state.closedTrades.length && !state.partialProfitHistory.length) {
+            setMessage('There are no closed paper trades or partial TP events to export yet.');
             renderUi();
             return;
         }
-        const headers = ['Closed At', 'Market', 'Direction', 'Entry', 'Exit', 'Entry Notional USD', 'Leverage Model', 'Result R', 'Net PnL USD', 'Targets Hit', 'Reason'];
+        const headers = ['Record Type', 'Closed At', 'Market', 'Direction', 'Entry', 'Exit', 'Entry Notional USD', 'Leverage Model', 'Result R', 'Net PnL USD', 'Targets Hit', 'Reason'];
         const csvCell = value => `"${String(value ?? '').replace(/"/g, '""')}"`;
         const rows = state.closedTrades.map(trade => [
+            'TRADE SUMMARY',
             parseDate(trade.closedAt).toISOString(),
             marketName(trade.market),
             String(trade.direction || '').toUpperCase(),
@@ -7984,7 +8093,14 @@ setInterval(refreshMultiTimeframePanel, 60000);
             Array.isArray(trade.targetsHit) ? trade.targetsHit.map(t => `${t.target} @ ${Number(t.price)}`).join(' | ') : '',
             String(trade.reason || '')
         ]);
-        const csv = [headers, ...rows].map(row => row.map(csvCell).join(',')).join('\r\n');
+        const partialRows = state.partialProfitHistory.map(item => [
+            'PARTIAL TP REALIZATION', parseDate(item.realizedAt).toISOString(), marketName(item.market),
+            String(item.direction || '').toUpperCase(), Number(item.entry) || 0, Number(item.targetPrice) || 0, '',
+            '10× (paper model)', (Number(item.realizedPnlUsd) || 0) / Math.max(0.01, Number(state.maxRiskUsd) || DEMO_RISK_USD),
+            Number(item.realizedPnlUsd) || 0, `${item.target} @ ${Number(item.targetPrice) || 0}; quantity ${Number(item.quantityClosed) || 0}`,
+            String(item.reason || 'Partial TP profit realized; also included in final trade summary')
+        ]);
+        const csv = [headers, ...rows, ...partialRows].map(row => row.map(csvCell).join(',')).join('\r\n');
         const blob = new Blob(['\ufeff', csv], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const anchor = document.createElement('a');
@@ -7994,7 +8110,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
         anchor.click();
         anchor.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
-        logEvent(`Exported ${state.closedTrades.length} closed paper trades to CSV.`);
+        logEvent(`Exported ${state.closedTrades.length} closed paper trades and ${state.partialProfitHistory.length} partial TP events to CSV.`);
     }
 
     function clearLog() {
