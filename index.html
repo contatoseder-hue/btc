@@ -7527,6 +7527,14 @@ setInterval(refreshMultiTimeframePanel, 60000);
         return true;
     }
 
+    // BTC-only pending-state repair: if the existing 1h/15m entry-location
+    // filter rejects a confirmed setup, keep that setup pending instead of
+    // deleting it. All existing signal, WMA, sideways, structure, candle,
+    // expiry, and hourly-filter rules remain unchanged.
+    function shouldRetainBtcPendingAfterEntryFilter(market) {
+        return market === 'BTC' && /^ENTRY FILTER:/i.test(String(state.message || ''));
+    }
+
     async function cycle() {
         if (state.busy) return;
         if (!state.enabled && !state.position) {
@@ -7865,20 +7873,33 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     resetPending('price broke above resistance');
                 } else if (isLimitOrder && pending.direction === 'long' && price <= pending.limitPrice) {
                     const opened = openPaperPosition('long', pending.level, latestClosed, pending.atr || atr, pending.tolerance, pending.limitPrice, market, { mode: 'limit' });
-                    if (!opened) state.pending = null;
+                    if (!opened && shouldRetainBtcPendingAfterEntryFilter(market)) {
+                        pending.lastFilterBlockMessage = state.message;
+                        logEvent(`BTC LONG limit setup retained while the existing entry-location filter waits: ${state.message}`);
+                    } else if (!opened) state.pending = null;
                 } else if (isLimitOrder && pending.direction === 'short' && price >= pending.limitPrice) {
                     const opened = openPaperPosition('short', pending.level, latestClosed, pending.atr || atr, pending.tolerance, pending.limitPrice, market, { mode: 'limit' });
-                    if (!opened) state.pending = null;
+                    if (!opened && shouldRetainBtcPendingAfterEntryFilter(market)) {
+                        pending.lastFilterBlockMessage = state.message;
+                        logEvent(`BTC SHORT limit setup retained while the existing entry-location filter waits: ${state.message}`);
+                    } else if (!opened) state.pending = null;
                 } else if (isLimitOrder) {
                     setMessage(`Paper ${pending.direction.toUpperCase()} limit order waiting at ${formatPrice(pending.limitPrice)} (${MAX_LIMIT_PENDING_MINUTES - Math.floor((Date.now() - pending.startedAt) / 60000)} min max).`);
                 } else if (latestClosed && latestClosed[0] >= pending.triggerCandleTime && latestClosed[0] !== pending.lastEvaluatedTime) {
                     pending.lastEvaluatedTime = latestClosed[0];
+                    pending.lastFilterBlockMessage = null;
                     if (candleConfirms(pending.direction, latestClosed, previousClosed, pending.level, pending.tolerance)) {
                         const opened = openPaperPosition(pending.direction, pending.level, latestClosed, atr, pending.tolerance, price, market);
-                        if (!opened) state.pending = null;
+                        if (!opened && shouldRetainBtcPendingAfterEntryFilter(market)) {
+                            pending.lastFilterBlockMessage = state.message;
+                            logEvent(`BTC ${pending.direction.toUpperCase()} setup retained after confirmation; waiting for the existing hourly entry filter to pass: ${state.message}`);
+                        } else if (!opened) state.pending = null;
                     } else {
+                        pending.lastFilterBlockMessage = null;
                         setMessage(`Level touched at ${formatPrice(pending.level.price)}. Waiting for a closed 1-minute confirmation candle.`);
                     }
+                } else if (pending.lastFilterBlockMessage) {
+                    setMessage(`${pending.lastFilterBlockMessage} Setup remains pending; existing confirmation and expiry rules still apply.`);
                 } else {
                     setMessage(`Setup detected at ${formatPrice(pending.level.price)}. Waiting for the 1-minute candle to close with confirmation.`);
                 }
