@@ -2133,7 +2133,7 @@ a{color:#68dfff!important}
             <div>
                 <div class="section-title" style="margin-bottom:0;">Demo Robot · Support / Resistance Confirmation</div>
                 <div class="demo-robot-subtitle">
-                    Paper trading remains available. Live BTC orders require the separate live switch, an authorized account, and a ready Worker. Gold and Silver remain paper-only. The main robot waits for a fully closed directional 15-minute candle, then aligned fully closed 5-minute confirmation, 1-minute WMA 100/200 agreement, a confirmed 15-minute swing level, and a closed 1-minute rejection candle. BTC also uses a 1-hour extension guard: near the previous closed 1-hour high/low, entries wait for a 15-minute pullback and rejection-confirmation candle.
+                    Paper trading remains available. Live BTC orders require the separate live switch, an authorized account, and a ready Worker. Gold and Silver remain paper-only. The robot waits for ECI direction, 1-minute WMA 100/200 agreement, a confirmed 15-minute swing level, and a closed 1-minute rejection candle. BTC also uses a 1-hour extension guard: near the previous closed 1-hour high/low, entries wait for a 15-minute pullback and rejection-confirmation candle.
                 </div>
             </div>
             <span id="demoRobotBadge" class="demo-robot-badge">DEMO OFF</span>
@@ -2234,7 +2234,7 @@ a{color:#68dfff!important}
         <div class="demo-limit-controls" id="demoRobotAutoEntryControls">
             <label class="demo-limit-toggle" for="demoRobotAutoEntry">
                 <input id="demoRobotAutoEntry" type="checkbox" checked>
-                <span><strong>Auto Entry · ON by default</strong><small>Automatically search again after a trade closes or a limit expires. Main entries require closed 15m, 5m and 1m confirmation. Turn off to pause automatic re-entry.</small></span>
+                <span><strong>Auto Entry · ON by default</strong><small>Automatically search again after a trade closes or a limit expires. Turn off to pause automatic re-entry.</small></span>
             </label>
             <div class="demo-limit-note">When Force Limit Entry is enabled too, each new attempt uses the previous fully closed 5-minute candle close. The robot must remain active. Live BTC orders use the same qualifying setup when the live switch is on; they do not require a separate entry click.</div>
         </div>
@@ -5725,11 +5725,9 @@ setInterval(refreshMultiTimeframePanel, 60000);
         confirmAll: [],
         confirmClosed: [],
         structureClosed: [],
-        entry5mClosed: [],
         hourlyClosed: [],
         lastConfirmFetch: 0,
         lastStructureFetch: 0,
-        lastEntry5mFetch: 0,
         lastHourlyFetch: 0,
         // Keep structure candles for the open position's market separately.
         // The selected dashboard market can change while an existing paper trade is managed.
@@ -6216,11 +6214,9 @@ setInterval(refreshMultiTimeframePanel, 60000);
         state.confirmAll = [];
         state.confirmClosed = [];
         state.structureClosed = [];
-        state.entry5mClosed = [];
         state.hourlyClosed = [];
         state.lastConfirmFetch = 0;
         state.lastStructureFetch = 0;
-        state.lastEntry5mFetch = 0;
         state.lastHourlyFetch = 0;
         state.pending = null;
         state.levels = { support: null, resistance: null };
@@ -6734,33 +6730,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
         if (!Number.isFinite(entryPrice) || entryPrice <= 0) {
             setMessage('Entry price is unavailable; no demo entry recorded.');
             return false;
-        }
-        // Main robot entry gate: require a fully closed directional 15m candle,
-        // a fully closed directional 5m confirmation, and the existing 1m
-        // support/resistance rejection confirmation. Advanced Manual stays exempt.
-        if (!options.manualAdvanced && !options.eciReversal) {
-            const closed15m = Array.isArray(state.structureClosed) ? state.structureClosed : [];
-            const closed5m = Array.isArray(state.entry5mClosed) ? state.entry5mClosed : [];
-            const latest15m = closed15m[closed15m.length - 1];
-            const latest5m = closed5m[closed5m.length - 1];
-            const candleDirectionMatches = (candle, side) => candle && Number.isFinite(Number(candle[1])) &&
-                Number.isFinite(Number(candle[4])) && (side === 'long' ? Number(candle[4]) > Number(candle[1]) : Number(candle[4]) < Number(candle[1]));
-            if (!latest15m || !candleDirectionMatches(latest15m, direction)) {
-                setMessage(`ENTRY FILTER: waiting for a fully closed 15-minute ${direction === 'long' ? 'bullish' : 'bearish'} confirmation candle. No entry yet.`);
-                logEvent(`${marketName(market)} ${direction.toUpperCase()} entry held: latest fully closed 15m candle does not confirm direction.`);
-                return false;
-            }
-            if (!latest5m || !candleDirectionMatches(latest5m, direction)) {
-                setMessage(`ENTRY FILTER: 15m direction confirmed; waiting for a fully closed 5-minute ${direction === 'long' ? 'bullish' : 'bearish'} confirmation candle.`);
-                return false;
-            }
-            const closed1m = Array.isArray(state.confirmClosed) ? state.confirmClosed : [];
-            const latest1m = closed1m[closed1m.length - 1];
-            const previous1m = closed1m[closed1m.length - 2];
-            if (!latest1m || !previous1m || !candleConfirms(direction, latest1m, previous1m, level, tolerance)) {
-                setMessage('ENTRY FILTER: 15m and 5m confirmations are aligned; waiting for the existing closed 1-minute rejection confirmation at the confirmed level.');
-                return false;
-            }
         }
         const hourlyGuard = (options.manualAdvanced || options.eciReversal)
             ? { blocked: false, reason: options.eciReversal ? 'confirmed ECI 5m reversal' : 'advanced manual entry override' }
@@ -7563,12 +7532,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
     // deleting it. All existing signal, WMA, sideways, structure, candle,
     // expiry, and hourly-filter rules remain unchanged.
     function shouldRetainBtcPendingAfterEntryFilter(market) {
-        const message = String(state.message || '');
-        // Preserve the established BTC hourly-filter retry behavior. For all markets,
-        // also retain pending setups when the newly required 15m/5m/1m confirmation is
-        // still forming, rather than discarding the setup before confirmation arrives.
-        return (market === 'BTC' && /^ENTRY FILTER:/i.test(message)) ||
-            /^ENTRY FILTER: (waiting for a fully closed 15-minute|15m direction confirmed|15m and 5m confirmations)/i.test(message);
+        return market === 'BTC' && /^ENTRY FILTER:/i.test(String(state.message || ''));
     }
 
     async function cycle() {
@@ -7732,12 +7696,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 if (market !== selectedMarket) return;
                 state.structureClosed = all15m.filter(c => c[6] !== true);
                 state.lastStructureFetch = Date.now();
-            }
-            if (!state.entry5mClosed.length || Date.now() - state.lastEntry5mFetch >= STRUCTURE_REFRESH_MS) {
-                const allEntry5m = await fetchDemoBars(market, '5m', 5, CANDLE_LIMIT);
-                if (market !== selectedMarket) return;
-                state.entry5mClosed = allEntry5m.filter(c => c[6] !== true);
-                state.lastEntry5mFetch = Date.now();
             }
             if (market === 'BTC' && (!state.hourlyClosed.length || Date.now() - state.lastHourlyFetch >= STRUCTURE_REFRESH_MS)) {
                 const all1h = await fetchDemoBars(market, '1h', HOURLY_INTERVAL_MINUTES, CANDLE_LIMIT);
@@ -7917,13 +7875,13 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     const opened = openPaperPosition('long', pending.level, latestClosed, pending.atr || atr, pending.tolerance, pending.limitPrice, market, { mode: 'limit' });
                     if (!opened && shouldRetainBtcPendingAfterEntryFilter(market)) {
                         pending.lastFilterBlockMessage = state.message;
-                        logEvent(`${marketName(market)} LONG limit setup retained while the confirmation/entry-location filter waits: ${state.message}`);
+                        logEvent(`BTC LONG limit setup retained while the existing entry-location filter waits: ${state.message}`);
                     } else if (!opened) state.pending = null;
                 } else if (isLimitOrder && pending.direction === 'short' && price >= pending.limitPrice) {
                     const opened = openPaperPosition('short', pending.level, latestClosed, pending.atr || atr, pending.tolerance, pending.limitPrice, market, { mode: 'limit' });
                     if (!opened && shouldRetainBtcPendingAfterEntryFilter(market)) {
                         pending.lastFilterBlockMessage = state.message;
-                        logEvent(`${marketName(market)} SHORT limit setup retained while the confirmation/entry-location filter waits: ${state.message}`);
+                        logEvent(`BTC SHORT limit setup retained while the existing entry-location filter waits: ${state.message}`);
                     } else if (!opened) state.pending = null;
                 } else if (isLimitOrder) {
                     setMessage(`Paper ${pending.direction.toUpperCase()} limit order waiting at ${formatPrice(pending.limitPrice)} (${MAX_LIMIT_PENDING_MINUTES - Math.floor((Date.now() - pending.startedAt) / 60000)} min max).`);
@@ -7934,7 +7892,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                         const opened = openPaperPosition(pending.direction, pending.level, latestClosed, atr, pending.tolerance, price, market);
                         if (!opened && shouldRetainBtcPendingAfterEntryFilter(market)) {
                             pending.lastFilterBlockMessage = state.message;
-                            logEvent(`${marketName(market)} ${pending.direction.toUpperCase()} setup retained after confirmation; waiting for remaining entry filters to pass: ${state.message}`);
+                            logEvent(`BTC ${pending.direction.toUpperCase()} setup retained after confirmation; waiting for the existing hourly entry filter to pass: ${state.message}`);
                         } else if (!opened) state.pending = null;
                     } else {
                         pending.lastFilterBlockMessage = null;
