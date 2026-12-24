@@ -1,9 +1,8 @@
-
+latest update:3:00AM
 
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <title>Latest update:4:15Am</title>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
@@ -2783,92 +2782,69 @@ function renderResistanceSupportDisplay(state) {
         lowValue.textContent = formatPrice(Number(state.lowLevel));
     }
 
+    const referencePrice = Number.isFinite(Number(currentPrice)) && Number(currentPrice) > 0
+        ? Number(currentPrice)
+        : NaN;
+    const highLevel = Number(state.highLevel);
+    const lowLevel = Number(state.lowLevel);
+    const highIsSupport = Number.isFinite(referencePrice) ? highLevel < referencePrice : state.highRole === "support";
+    const lowIsResistance = Number.isFinite(referencePrice) ? lowLevel > referencePrice : state.lowRole === "resistance";
+
     if (highLabel) {
-        const isSupport = state.highRole === "support";
-        highLabel.textContent = isSupport
-            ? "Potential Support ·breakout confirmed"
+        highLabel.textContent = highIsSupport
+            ? "Potential Support · breakout confirmed"
             : "Resistance (previous candle)";
-        highLabel.classList.toggle("support-state", isSupport);
-        highLabel.classList.toggle("resistance-state", !isSupport);
+        highLabel.classList.toggle("support-state", highIsSupport);
+        highLabel.classList.toggle("resistance-state", !highIsSupport);
     }
 
     if (lowLabel) {
-        const isResistance = state.lowRole === "resistance";
-        lowLabel.textContent = isResistance
+        lowLabel.textContent = lowIsResistance
             ? "Potential Resistance · breakdown confirmed"
             : "Support (previous candle)";
-        lowLabel.classList.toggle("resistance-state", isResistance);
-        lowLabel.classList.toggle("support-state", !isResistance);
+        lowLabel.classList.toggle("resistance-state", lowIsResistance);
+        lowLabel.classList.toggle("support-state", !lowIsResistance);
     }
 }
 
 function updateResistanceSupportDisplay(closedData15m) {
     if (!Array.isArray(closedData15m) || closedData15m.length < 2) return;
 
-    // Data has already been filtered to fully closed 15m candles.
+    // Only fully closed candles are eligible. The latest closed candle confirms
+    // that the previous closed candle's high/low are available for display.
     const candles = closedData15m.filter(candle => candle && candle[6] !== true);
     if (candles.length < 2) return;
 
     const latest = candles[candles.length - 1];
     const previous = candles[candles.length - 2];
     const latestTime = String(latest[0]);
-    const latestClose = Number(latest[4]);
     const marketKey = String(selectedMarket || "UNKNOWN").toUpperCase();
+    const highLevel = Number(previous[2]);
+    const lowLevel = Number(previous[3]);
+    const referencePrice = Number.isFinite(Number(currentPrice)) && Number(currentPrice) > 0
+        ? Number(currentPrice)
+        : Number(latest[4]);
 
-    if (!Number.isFinite(latestClose)) return;
+    if (![highLevel, lowLevel, referencePrice].every(Number.isFinite) || highLevel < lowLevel) return;
 
     if (!resistanceSupportDisplayState || !Object.keys(resistanceSupportDisplayState).length) {
         resistanceSupportDisplayState = getResistanceSupportStateStore();
     }
 
-    let state = resistanceSupportDisplayState[marketKey];
-
-    // Seed each market's display levels once from the previous fully closed 15m candle.
-    if (
-        !state ||
-        !Number.isFinite(Number(state.highLevel)) ||
-        !Number.isFinite(Number(state.lowLevel))
-    ) {
-        const highLevel = Number(previous[2]);
-        const lowLevel = Number(previous[3]);
-        if (!Number.isFinite(highLevel) || !Number.isFinite(lowLevel)) return;
-
-        state = {
-            highLevel,
-            lowLevel,
-            highRole: latestClose > highLevel ? "support" : "resistance",
-            lowRole: latestClose < lowLevel ? "resistance" : "support",
-            lastProcessed15mCloseTime: latestTime,
-            sourceCandleTime: String(previous[0])
-        };
-        resistanceSupportDisplayState[marketKey] = state;
-        saveResistanceSupportStateStore();
-        renderResistanceSupportDisplay(state);
-        return;
-    }
-
-    // Only process a new closed 15m candle. A live price cross cannot change state.
-    if (state.lastProcessed15mCloseTime !== latestTime) {
-        const highLevel = Number(state.highLevel);
-        const lowLevel = Number(state.lowLevel);
-
-        if (latestClose > highLevel) {
-            state.highRole = "support";
-        } else if (latestClose < highLevel) {
-            state.highRole = "resistance";
-        }
-
-        if (latestClose < lowLevel) {
-            state.lowRole = "resistance";
-        } else if (latestClose > lowLevel) {
-            state.lowRole = "support";
-        }
-
-        state.lastProcessed15mCloseTime = latestTime;
-        resistanceSupportDisplayState[marketKey] = state;
-        saveResistanceSupportStateStore();
-    }
-
+    // Refresh levels from the most recent previous CLOSED 15m candle instead of
+    // retaining old levels indefinitely. A price above/below a level determines
+    // its role; persisted roles are deliberately not trusted because price can
+    // move across a level while the page is open or closed.
+    const state = {
+        highLevel,
+        lowLevel,
+        highRole: highLevel < referencePrice ? "support" : "resistance",
+        lowRole: lowLevel > referencePrice ? "resistance" : "support",
+        lastProcessed15mCloseTime: latestTime,
+        sourceCandleTime: String(previous[0])
+    };
+    resistanceSupportDisplayState[marketKey] = state;
+    saveResistanceSupportStateStore();
     renderResistanceSupportDisplay(state);
 }
 
@@ -3449,6 +3425,10 @@ async function fetchMarketData(symbol, interval, limit = 300, historyRange = nul
     // Cloudflare Worker remains primary. Gold may use a read-only Binance Spot
     // fallback if the Worker/network path fails; formulas and signal rules are unchanged.
     const requestMarket = selectedMarket;
+    if (requestMarket === "GOLD") {
+        const fallback = await fetchDirectGoldSpotCandlePayload({ interval: String(interval) }, Math.min(Math.max(limit, 50), 1000));
+        return fallback.bars;
+    }
     const params = new URLSearchParams({
         market: requestMarket,
         candles: "1",
@@ -3584,6 +3564,32 @@ async function updateBtcDirectionAnalysis() {
 
 async function fetchCurrentPrice() {
     const requestMarket = selectedMarket;
+    if (requestMarket === "GOLD") {
+        try {
+            const price = await fetchDirectGoldSpotPrice();
+            if (requestMarket !== selectedMarket) return;
+            currentPrice = price;
+            document.getElementById("marketPrice").textContent = formatPrice(price);
+            const capPrice = document.getElementById("terminalMarketCapValue");
+            if (capPrice) capPrice.textContent = `$${(price / 1000).toFixed(2)}K`;
+            const live = document.getElementById("marketPriceLive");
+            if (live) {
+                live.innerHTML = '<img class="live-signal-gif" src="https://cdn3.emoji.gg/emojis/8218-alert.gif" alt="Live signal" width="20" height="20"><span>LIVE • BINANCE SPOT PAXG/USDT</span>';
+                live.style.color = "#22c55e";
+            }
+            const line = document.getElementById("priceLine");
+            if (line) line.textContent = `Gold (PAXG/USDT proxy) Binance Spot Last Price: ${formatPrice(price)}`;
+            updateEntryDistanceUI();
+            return;
+        } catch (error) {
+            console.error("[Dashboard price feed] Binance Spot PAXG/USDT quote failed.", error?.message || String(error));
+            currentPrice = null;
+            document.getElementById("marketPrice").textContent = "Unavailable";
+            const live = document.getElementById("marketPriceLive");
+            if (live) { live.textContent = "OFFLINE · PAXG/USDT price unavailable"; live.style.color = "#ef4444"; }
+            return;
+        }
+    }
     try {
         const params = new URLSearchParams({
             market: requestMarket,
@@ -4762,9 +4768,15 @@ async function fetchMtfCandleHistory(marketCode, frame) {
     if (pending) return pending;
 
     const request = (async () => {
-        // MTF history is served by the Worker from the same source used for live price
-        // and ECI candles (Binance Spot PAXG/USDT for Gold; Binance Futures BTCUSDT for BTC;
-        // existing BingX feed paths for Silver/NASDAQ in this Worker version).
+        // Gold price and candles must share one instrument. Use Binance Spot PAXG/USDT
+        // for both rather than mixing a Worker XAU/perpetual quote with PAXG candles.
+        if (marketCode === "GOLD") {
+            const payload = await fetchDirectGoldSpotCandlePayload(frame, 500);
+            const candles = marketBarsToCandles(payload.bars, frame.minutes);
+            const value = { candles, source: payload.source || "Binance Spot PAXGUSDT" };
+            mtfHistoryCache.set(cacheKey, { savedAt: Date.now(), value });
+            return value;
+        }
         const params = new URLSearchParams({
             market: marketCode,
             candles: "1",
@@ -6519,6 +6531,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
     }
 
     async function fetchPriceForMarket(market) {
+        if (market === 'GOLD') return await fetchDirectGoldSpotPrice();
         const params = new URLSearchParams({ market, price: '1', t: String(Date.now()) });
         try {
             const response = await fetch(`${CLOUDFLARE_API}?${params.toString()}`, {
@@ -7108,12 +7121,12 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 : new Date(position.openedAt || 0).getTime();
             const openedAt = Number.isFinite(openedAtValue) ? openedAtValue : 0;
             const relevant = candles.filter(candle => {
-                if (!Array.isArray(candle) || candle.length < 5) return false;
+                if (!Array.isArray(candle) || candle.length < 5 || candle[6] === true) return false;
                 let candleTime = Number(candle[0]);
                 if (candleTime > 0 && candleTime < 1e12) candleTime *= 1000;
                 // Exclude the candle that was already in progress at entry, because its
                 // high/low may have happened before this position existed.
-                return Number.isFinite(candleTime) && candleTime >= openedAt &&
+                return Number.isFinite(candleTime) && candleTime > openedAt &&
                     Number.isFinite(Number(candle[2])) && Number.isFinite(Number(candle[3]));
             });
             const isLong = position.direction === 'long';
@@ -9129,4 +9142,3 @@ setInterval(refreshMultiTimeframePanel, 60000);
 
 </body>
 </html>
-
