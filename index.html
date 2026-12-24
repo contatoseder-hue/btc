@@ -1841,6 +1841,92 @@ a{color:#68dfff!important}
 @media (prefers-reduced-motion: reduce) {
   #mobileChartToggle, #mobileChartClose { transition: none !important; }
 }
+
+
+/* Gold ECI Retest and Market Entry Test layout fix: keep checkbox, copy, and selector inside their panels. */
+#demoRobotGoldEciShortRetestControls,
+#demoRobotMarketEntryTestControls,
+#demoRobotGoldEciShortRetestControls *,
+#demoRobotMarketEntryTestControls * { box-sizing: border-box; }
+#demoRobotGoldEciShortRetestControls,
+#demoRobotMarketEntryTestControls {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+#demoRobotGoldEciShortRetestControls .demo-limit-toggle,
+#demoRobotMarketEntryTestControls .demo-limit-toggle {
+  display: grid;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  white-space: normal;
+}
+#demoRobotGoldEciShortRetestControls .demo-limit-toggle input,
+#demoRobotMarketEntryTestControls .demo-limit-toggle input {
+  position: static !important;
+  display: block;
+  width: 14px;
+  height: 14px;
+  min-width: 14px;
+  max-width: 14px;
+  margin: 3px 0 0;
+  padding: 0;
+  flex: 0 0 14px;
+}
+#demoRobotGoldEciShortRetestControls .demo-limit-toggle > span,
+#demoRobotMarketEntryTestControls .demo-limit-toggle > span {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+#demoRobotGoldEciShortRetestControls .demo-limit-toggle strong,
+#demoRobotGoldEciShortRetestControls .demo-limit-toggle small,
+#demoRobotMarketEntryTestControls .demo-limit-toggle strong,
+#demoRobotMarketEntryTestControls .demo-limit-toggle small,
+#demoRobotGoldEciShortRetestControls .demo-limit-note,
+#demoRobotMarketEntryTestControls .demo-limit-note {
+  display: block;
+  max-width: 100%;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+#demoRobotMarketEntryTestControls > label[for="demoRobotMarketEntryDirection"] {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  margin: 10px 0 4px !important;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+#demoRobotMarketEntryTestControls select#demoRobotMarketEntryDirection {
+  display: block;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  margin: 0;
+  float: none;
+}
+@media (max-width: 768px) {
+  #demoRobotGoldEciShortRetestControls,
+  #demoRobotMarketEntryTestControls { padding: 10px; }
+  #demoRobotGoldEciShortRetestControls .demo-limit-toggle,
+  #demoRobotMarketEntryTestControls .demo-limit-toggle { grid-template-columns: 18px minmax(0, 1fr); }
+  #demoRobotMarketEntryTestControls select#demoRobotMarketEntryDirection { font-size: 13px; }
+}
+
 </style>
 
 </head>
