@@ -7956,6 +7956,24 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     savePersistentState();
                     return;
                 }
+                // Reject a fresh execution quote that materially disagrees with the dashboard's
+                // currently displayed mark. This catches stale/mixed Gold feeds (e.g. Worker XAU
+                // price vs Binance PAXG proxy) instead of logging a false market entry.
+                const displayedMarkText = String($('marketPrice')?.textContent || '').replace(/[^0-9.]/g, '');
+                const displayedMark = Number(displayedMarkText);
+                const quoteGapPct = Number.isFinite(displayedMark) && displayedMark > 0
+                    ? Math.abs(executionPrice - displayedMark) / displayedMark * 100
+                    : 0;
+                if (quoteGapPct > 0.25) {
+                    state.marketEntryTestRequest = false;
+                    state.marketEntryTestEnabled = false;
+                    const marketTestInput = $('demoRobotMarketEntryTest'); if (marketTestInput) marketTestInput.checked = false;
+                    const gapMessage = `Gold quote mismatch: dashboard ${formatPrice(displayedMark)} vs fresh execution quote ${formatPrice(executionPrice)} (${quoteGapPct.toFixed(3)}% apart). No entry recorded. Check that the dashboard and execution feed use the same Gold instrument.`;
+                    setMessage(gapMessage);
+                    logEvent(`Market Entry Test blocked by price-feed mismatch: dashboard ${formatPrice(displayedMark)}, fresh quote ${formatPrice(executionPrice)}, gap ${quoteGapPct.toFixed(3)}%.`);
+                    savePersistentState(); renderUi();
+                    return;
+                }
                 currentPrice = executionPrice;
                 const marketPriceEl = $('marketPrice'); if (marketPriceEl) marketPriceEl.textContent = formatPrice(executionPrice);
                 const experimentLevel = { type: 'market-entry-test', price: executionPrice };
@@ -7963,7 +7981,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 state.marketEntryTestRequest = false;
                 state.marketEntryTestEnabled = false;
                 const marketTestInput = $('demoRobotMarketEntryTest'); if (marketTestInput) marketTestInput.checked = false;
-                logEvent(`Gold MARKET ENTRY TEST ${chosenDirection.toUpperCase()} ${opened ? 'opened' : 'was rejected'} at ${formatPrice(price)}. One-shot paper-only test; normal confirmation sequence bypassed; existing stop/targets retained.`);
+                logEvent(`Gold MARKET ENTRY TEST ${chosenDirection.toUpperCase()} ${opened ? 'opened' : 'was rejected'} at ${formatPrice(executionPrice)}. One-shot paper-only test; normal confirmation sequence bypassed; existing stop/targets retained.`);
                 if (!opened) setMessage(`Market Entry Test ${chosenDirection.toUpperCase()} was not opened. See the entry message; no real order was sent.`);
                 savePersistentState();
                 return;
@@ -8549,9 +8567,10 @@ setInterval(refreshMultiTimeframePanel, 60000);
         goldEciShortRetestInput.addEventListener('change', () => {
             const enabled = Boolean(goldEciShortRetestInput.checked);
             if (enabled && (!state.enabled || selectedMarket !== 'GOLD' || state.position || state.pending || state.forceLimitMode || state.limitMode || state.marketEntryTestEnabled)) {
-                goldEciShortRetestInput.checked = false;
-                setMessage(!state.enabled ? 'Start the Demo Robot before enabling the Gold ECI SHORT retest test.' : selectedMarket !== 'GOLD' ? 'Select Gold before enabling the Gold ECI SHORT retest test.' : state.position ? 'Close the open paper position before enabling this test.' : state.pending ? 'Cancel or finish the pending setup before enabling this test.' : state.forceLimitMode || state.limitMode ? 'Turn off the existing limit-entry mode before enabling this separate Gold test.' : 'Turn off Market Entry Test before enabling the confirmed retest test.');
-                renderUi(); return;
+                state.goldEciShortRetestEnabled = true;
+                state.goldEciShortSetup = null;
+                setMessage(!state.enabled ? 'Gold ECI SHORT Retest selected but not armed: start the Demo Robot first.' : selectedMarket !== 'GOLD' ? 'Gold ECI SHORT Retest selected but not armed: select Gold first.' : state.position ? 'Gold ECI SHORT Retest selected but not armed: close the current paper position first.' : state.pending ? 'Gold ECI SHORT Retest selected but not armed: cancel or finish the pending setup first.' : state.forceLimitMode || state.limitMode ? 'Gold ECI SHORT Retest selected but not armed: turn off the existing limit-entry mode first.' : 'Gold ECI SHORT Retest selected but not armed: turn off Market Entry Test first.');
+                savePersistentState(); renderUi(); return;
             }
             state.goldEciShortRetestEnabled = enabled;
             state.goldEciShortSetup = null;
@@ -8611,9 +8630,12 @@ setInterval(refreshMultiTimeframePanel, 60000);
         marketEntryTestInput.addEventListener('change', () => {
             const enabled = Boolean(marketEntryTestInput.checked);
             if (enabled && (!state.enabled || selectedMarket !== 'GOLD' || state.position || state.pending || state.forceLimitMode || state.limitMode || state.goldEciShortRetestEnabled)) {
-                marketEntryTestInput.checked = false;
-                setMessage(!state.enabled ? 'Start the Demo Robot before enabling Market Entry Test.' : selectedMarket !== 'GOLD' ? 'Select Gold before enabling Market Entry Test.' : state.position ? 'Close the open paper position before running a market-entry test.' : state.pending ? 'Cancel or finish the pending setup before running a market-entry test.' : state.forceLimitMode || state.limitMode ? 'Turn off existing limit-entry mode before running Market Entry Test.' : 'Turn off Gold ECI SHORT Retest before running Market Entry Test.');
-                renderUi(); return;
+                // Keep the user's checkbox selection visible, but do not arm execution until
+                // every prerequisite is satisfied. Explain the blocker instead of silently unchecking.
+                state.marketEntryTestEnabled = true;
+                state.marketEntryTestRequest = false;
+                setMessage(!state.enabled ? 'Market Entry Test selected but not armed: start the Demo Robot first.' : selectedMarket !== 'GOLD' ? 'Market Entry Test selected but not armed: select Gold first.' : state.position ? 'Market Entry Test selected but not armed: close the current paper position first.' : state.pending ? 'Market Entry Test selected but not armed: cancel or finish the pending setup first.' : state.forceLimitMode || state.limitMode ? 'Market Entry Test selected but not armed: turn off existing limit-entry mode first.' : 'Market Entry Test selected but not armed: turn off Gold ECI SHORT Retest first.');
+                savePersistentState(); renderUi(); return;
             }
             state.marketEntryTestEnabled = enabled;
             state.marketEntryTestRequest = enabled;
@@ -8837,7 +8859,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
     const goldRetestControl = $('demoRobotGoldEciShortRetest');
     if (goldRetestControl) goldRetestControl.checked = Boolean(state.goldEciShortRetestEnabled);
     const marketTestControl = $('demoRobotMarketEntryTest');
-    if (marketTestControl) marketTestControl.checked = Boolean(state.marketEntryTestEnabled && state.marketEntryTestRequest);
+    if (marketTestControl) marketTestControl.checked = Boolean(state.marketEntryTestEnabled);
     const marketEntryDirectionControl = $('demoRobotMarketEntryDirection');
     if (marketEntryDirectionControl) marketEntryDirectionControl.value = state.marketEntryTestDirection;
     renderUi();
