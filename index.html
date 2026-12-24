@@ -2088,7 +2088,7 @@ a{color:#68dfff!important}
 
             <div class="stat">
                 <div class="label">
-                    Entry
+                    ECI Signal Entry
                 </div>
 
                 <div id="scalpEntry" class="value">
@@ -2141,7 +2141,7 @@ a{color:#68dfff!important}
             </div>
 
             <div class="stat">
-                <div class="label">
+                <div class="label" id="tp1Label">
                     TP1 (2R)
                 </div>
                 <div id="tp1Value" class="value">—</div>
@@ -2149,7 +2149,7 @@ a{color:#68dfff!important}
             </div>
 
             <div class="stat">
-                <div class="label">
+                <div class="label" id="tp2Label">
                     TP2 (3R)
                 </div>
                 <div id="tp2Value" class="value">—</div>
@@ -2907,7 +2907,7 @@ function renderResistanceSupportDisplay(state) {
 
     if (highLabel) {
         highLabel.textContent = highIsSupport
-            ? "Potential Support · breakout confirmed"
+            ? "Previous High · now Support"
             : "Resistance (previous candle)";
         highLabel.classList.toggle("support-state", highIsSupport);
         highLabel.classList.toggle("resistance-state", !highIsSupport);
@@ -2915,11 +2915,17 @@ function renderResistanceSupportDisplay(state) {
 
     if (lowLabel) {
         lowLabel.textContent = lowIsResistance
-            ? "Potential Resistance · breakdown confirmed"
+            ? "Previous Low · now Resistance"
             : "Support (previous candle)";
         lowLabel.classList.toggle("resistance-state", lowIsResistance);
         lowLabel.classList.toggle("support-state", !lowIsResistance);
     }
+}
+
+function refreshResistanceSupportRolesForCurrentPrice() {
+    const marketKey = String(selectedMarket || "UNKNOWN").toUpperCase();
+    const state = resistanceSupportDisplayState && resistanceSupportDisplayState[marketKey];
+    if (state) renderResistanceSupportDisplay(state);
 }
 
 function updateResistanceSupportDisplay(closedData15m) {
@@ -3684,6 +3690,7 @@ async function fetchCurrentPrice() {
             const price = await fetchDirectGoldSpotPrice();
             if (requestMarket !== selectedMarket) return;
             currentPrice = price;
+            refreshResistanceSupportRolesForCurrentPrice();
             document.getElementById("marketPrice").textContent = formatPrice(price);
             const capPrice = document.getElementById("terminalMarketCapValue");
             if (capPrice) capPrice.textContent = `$${(price / 1000).toFixed(2)}K`;
@@ -3724,6 +3731,7 @@ async function fetchCurrentPrice() {
         if (requestMarket !== selectedMarket) return;
 
         currentPrice = price;
+        refreshResistanceSupportRolesForCurrentPrice();
         document.getElementById("marketPrice").textContent = formatPrice(currentPrice);
         if (requestMarket === "GOLD") { const capPrice = document.getElementById("terminalMarketCapValue"); if (capPrice) capPrice.textContent = `$${(currentPrice / 1000).toFixed(2)}K`; }
         const marketPriceLive = document.getElementById("marketPriceLive");
@@ -3742,6 +3750,7 @@ async function fetchCurrentPrice() {
                 const price = await fetchDirectGoldSpotPrice();
                 if (requestMarket !== selectedMarket) return;
                 currentPrice = price;
+                refreshResistanceSupportRolesForCurrentPrice();
                 document.getElementById("marketPrice").textContent = formatPrice(currentPrice);
                 updateEntryDistanceUI();
                 const capPrice = document.getElementById("terminalMarketCapValue");
@@ -3930,6 +3939,12 @@ function updateTradeTargets() {
     const tp2Status = document.getElementById("tp2Status");
     const scalpStatus = document.getElementById("pullbackStatus");
     const biasElement = document.getElementById("biasLine");
+    const tp1Label = document.getElementById("tp1Label");
+    const tp2Label = document.getElementById("tp2Label");
+    const isGoldMarket = selectedMarket === "GOLD";
+
+    if (tp1Label) tp1Label.textContent = isGoldMarket ? "TP1 (+$5)" : "TP1 (2R)";
+    if (tp2Label) tp2Label.textContent = isGoldMarket ? "TP2 (+$10)" : "TP2 (3R)";
 
     if (!tp1Element || !tp2Element) return;
 
@@ -3954,8 +3969,12 @@ function updateTradeTargets() {
     if (!Number.isFinite(risk) || risk <= 0) return;
 
     const isLong = lastScalpSignal === "Buy Long";
-    const tp1 = isLong ? scalpEntry + (risk * 2) : scalpEntry - (risk * 2);
-    const tp2 = isLong ? scalpEntry + (risk * 3) : scalpEntry - (risk * 3);
+    // Gold scalp targets must match the Gold bot's fixed-dollar target ladder.
+    // Other markets retain the original risk-multiple targets.
+    const tp1Distance = isGoldMarket ? 5 : risk * 2;
+    const tp2Distance = isGoldMarket ? 10 : risk * 3;
+    const tp1 = isLong ? scalpEntry + tp1Distance : scalpEntry - tp1Distance;
+    const tp2 = isLong ? scalpEntry + tp2Distance : scalpEntry - tp2Distance;
 
     tp1Element.textContent = formatPrice(tp1);
     tp2Element.textContent = formatPrice(tp2);
