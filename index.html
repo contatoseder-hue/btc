@@ -1,4 +1,4 @@
-latest update:3:00AM
+
 
 <!DOCTYPE html>
 <html lang="en">
@@ -2266,6 +2266,27 @@ a{color:#68dfff!important}
             <div class="demo-limit-note">Paper trading only.</div>
         </div>
 
+
+        <div class="demo-limit-controls" id="demoRobotGoldEciShortRetestControls">
+            <label class="demo-limit-toggle" for="demoRobotGoldEciShortRetest">
+                <input id="demoRobotGoldEciShortRetest" type="checkbox">
+                <span><strong>Gold ECI SHORT Retest · PAPER TEST</strong><small>1m cross below ECI SHORT line → completed bearish 5m confirmation → first completed 15m ECI SHORT cross. Then place a paper limit at the 15m ECI SHORT line, or just above the bearish 15m candle if the line is not on the waiting side. Wait for a retest.</small></span>
+            </label>
+            <div class="demo-limit-note">Gold only. Uses existing paper stop-loss, targets, position management, and history. This experimental path is separate from the existing Force Limit Entry.</div>
+        </div>
+        <div class="demo-limit-controls" id="demoRobotMarketEntryTestControls">
+            <label class="demo-limit-toggle" for="demoRobotMarketEntryTest">
+                <input id="demoRobotMarketEntryTest" type="checkbox">
+                <span><strong>Market Entry Test · PAPER ONLY</strong><small>One-shot immediate paper entry without waiting for the normal confirmation sequence. Direction follows the dashboard ECI signal when Auto is selected, or use the manual direction below. Toggle off and on to run another test.</small></span>
+            </label>
+            <label for="demoRobotMarketEntryDirection" style="display:block;margin-top:8px;font-size:12px;color:#cbd5e1;">Market-test direction</label>
+            <select id="demoRobotMarketEntryDirection" style="width:100%;margin-top:4px;">
+                <option value="auto">Auto · dashboard ECI direction</option>
+                <option value="short">SHORT</option>
+                <option value="long">LONG</option>
+            </select>
+            <div class="demo-limit-note">If Auto has no active Buy Long/Sell Short signal, the test waits. No live BingX orders are sent.</div>
+        </div>
 
         <div class="demo-limit-controls" id="demoRobotAdvancedManualEntryControls">
             <div><strong>Advanced Manual Limit Entry · PAPER TEST</strong><small style="display:block;color:#9ca3af;font-size:12px;line-height:1.5;margin-top:4px;">One-shot manual override for evaluating entries without waiting for automatic filters. This does not submit live exchange orders.</small></div>
@@ -5753,6 +5774,14 @@ setInterval(refreshMultiTimeframePanel, 60000);
         limitMode: false,
         limitPriceOverride: '',
         forceLimitMode: false,
+        goldEciShortRetestEnabled: false,
+        goldEciShortSetup: null,
+        marketEntryTestEnabled: false,
+        marketEntryTestRequest: false,
+        marketEntryTestDirection: 'auto',
+        lastGoldEciShort1mTime: 0,
+        lastGoldEciShort5mTime: 0,
+        lastGoldEciShort15mTime: 0,
         autoEntry: true,
         autoPreTp1Protection: true,
         earlyReversalProtection: true,
@@ -5896,6 +5925,14 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 limitMode: Boolean(state.limitMode),
                 limitPriceOverride: String(state.limitPriceOverride || ''),
                 forceLimitMode: Boolean(state.forceLimitMode),
+                goldEciShortRetestEnabled: Boolean(state.goldEciShortRetestEnabled),
+                goldEciShortSetup: state.goldEciShortSetup,
+                marketEntryTestEnabled: Boolean(state.marketEntryTestEnabled),
+                marketEntryTestDirection: state.marketEntryTestDirection,
+                marketEntryTestRequest: Boolean(state.marketEntryTestRequest),
+                lastGoldEciShort1mTime: state.lastGoldEciShort1mTime,
+                lastGoldEciShort5mTime: state.lastGoldEciShort5mTime,
+                lastGoldEciShort15mTime: state.lastGoldEciShort15mTime,
                 autoEntry: Boolean(state.autoEntry),
                 autoPreTp1Protection: Boolean(state.autoPreTp1Protection),
                 earlyReversalProtection: Boolean(state.earlyReversalProtection),
@@ -5940,6 +5977,14 @@ setInterval(refreshMultiTimeframePanel, 60000);
             state.limitMode = Boolean(saved.limitMode);
             state.limitPriceOverride = String(saved.limitPriceOverride || '');
             state.forceLimitMode = Boolean(saved.forceLimitMode);
+            state.goldEciShortRetestEnabled = Boolean(saved.goldEciShortRetestEnabled);
+            state.goldEciShortSetup = saved.goldEciShortSetup && typeof saved.goldEciShortSetup === 'object' ? saved.goldEciShortSetup : null;
+            state.marketEntryTestEnabled = Boolean(saved.marketEntryTestEnabled);
+            state.marketEntryTestRequest = Boolean(saved.marketEntryTestRequest);
+            state.marketEntryTestDirection = ['auto', 'long', 'short'].includes(saved.marketEntryTestDirection) ? saved.marketEntryTestDirection : 'auto';
+            state.lastGoldEciShort1mTime = Number(saved.lastGoldEciShort1mTime) || 0;
+            state.lastGoldEciShort5mTime = Number(saved.lastGoldEciShort5mTime) || 0;
+            state.lastGoldEciShort15mTime = Number(saved.lastGoldEciShort15mTime) || 0;
             // Auto Entry now defaults on so an active paper robot resumes
             // searching after a close. Preserve a user's explicit v4 choice.
             state.autoEntry = saved.version >= 4 ? Boolean(saved.autoEntry) : true;
@@ -6745,8 +6790,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
             setMessage('Entry price is unavailable; no demo entry recorded.');
             return false;
         }
-        const hourlyGuard = (options.manualAdvanced || options.eciReversal)
-            ? { blocked: false, reason: options.eciReversal ? 'confirmed ECI 5m reversal' : 'advanced manual entry override' }
+        const hourlyGuard = (options.manualAdvanced || options.eciReversal || options.goldEciExperiment)
+            ? { blocked: false, reason: options.eciReversal ? 'confirmed ECI 5m reversal' : (options.goldEciExperiment ? 'separate Gold ECI paper experiment' : 'advanced manual entry override') }
             : checkHourlyPullbackRejection(direction, entryPrice, state.structureClosed, state.hourlyClosed, market);
         if (hourlyGuard.blocked) {
             setMessage(`ENTRY FILTER: ${hourlyGuard.reason}`);
@@ -6755,12 +6800,12 @@ setInterval(refreshMultiTimeframePanel, 60000);
         }
         const isLimitFill = options.mode === 'limit';
         const maxChase = tolerance * 2.5;
-        if (!isLimitFill && direction === 'long' && (entryPrice < level.price || entryPrice - level.price > maxChase)) {
+        if (!options.goldEciExperiment && !isLimitFill && direction === 'long' && (entryPrice < level.price || entryPrice - level.price > maxChase)) {
             setMessage('Confirmation candle appeared, but price moved too far from support. No chasing; waiting for another setup.');
             logEvent('No entry: confirmation was valid, but price had moved too far from support.');
             return false;
         }
-        if (!isLimitFill && direction === 'short' && (entryPrice > level.price || level.price - entryPrice > maxChase)) {
+        if (!options.goldEciExperiment && !isLimitFill && direction === 'short' && (entryPrice > level.price || level.price - entryPrice > maxChase)) {
             setMessage('Confirmation candle appeared, but price moved too far from resistance. No chasing; waiting for another setup.');
             logEvent('No entry: confirmation was valid, but price had moved too far from resistance.');
             return false;
@@ -7774,10 +7819,91 @@ setInterval(refreshMultiTimeframePanel, 60000);
             const latestClosed = state.confirmClosed[state.confirmClosed.length - 1];
             const previousClosed = state.confirmClosed[state.confirmClosed.length - 2];
 
+            // Separate paper-only market-entry experiment: one shot per toggle-on.
+            // It uses the chosen direction and existing position management, without the confirmation sequence.
+            if (market === 'GOLD' && state.marketEntryTestEnabled && state.marketEntryTestRequest && !state.position && !state.pending) {
+                const chosenDirection = state.marketEntryTestDirection === 'auto' ? signalDirection : state.marketEntryTestDirection;
+                if (!chosenDirection) {
+                    setMessage('Market Entry Test is armed but Auto has no active dashboard ECI direction. Select LONG or SHORT, or wait for Buy Long/Sell Short.');
+                    savePersistentState();
+                    return;
+                }
+                const experimentLevel = { type: 'market-entry-test', price };
+                const opened = openPaperPosition(chosenDirection, experimentLevel, latestClosed, atr, tolerance, price, market, { goldEciExperiment: true, marketEntryTest: true });
+                state.marketEntryTestRequest = false;
+                state.marketEntryTestEnabled = false;
+                const marketTestInput = $('demoRobotMarketEntryTest'); if (marketTestInput) marketTestInput.checked = false;
+                logEvent(`Gold MARKET ENTRY TEST ${chosenDirection.toUpperCase()} ${opened ? 'opened' : 'was rejected'} at ${formatPrice(price)}. One-shot paper-only test; normal confirmation sequence bypassed; existing stop/targets retained.`);
+                if (!opened) setMessage(`Market Entry Test ${chosenDirection.toUpperCase()} was not opened. See the entry message; no real order was sent.`);
+                savePersistentState();
+                return;
+            }
+
+            // Separate Gold ECI short setup: 1m cross, completed bearish 5m confirmation,
+            // then the first completed 15m cross. This path is independent of the legacy force-limit filters.
+            if (market === 'GOLD' && state.goldEciShortRetestEnabled && !state.position && !state.pending) {
+                let all5m = [];
+                try {
+                    all5m = (await fetchDemoBars(market, '5m', 5, CANDLE_LIMIT)).filter(c => c[6] !== true);
+                } catch (e) {
+                    setMessage(`Gold ECI SHORT retest is enabled but waiting for validated 5m candles: ${e.message || e}`);
+                    savePersistentState();
+                    return;
+                }
+                const eci1m = calculateECI(state.confirmClosed);
+                const eci5m = calculateECI(all5m);
+                const eci15m = calculateECI(state.structureClosed);
+                if (!eci1m || !eci5m || !eci15m || all5m.length < eciP + eciQ + 5 || state.structureClosed.length < eciP + eciQ + 5) {
+                    setMessage('Gold ECI SHORT retest is enabled. Waiting for enough validated closed 1m, 5m and 15m candles to calculate ECI lines.');
+                    savePersistentState();
+                    return;
+                }
+                const cross1m = eci1m.previous.close >= eci1m.previous.stopLong && eci1m.last.close < eci1m.last.stopLong;
+                const candle1m = state.confirmClosed[state.confirmClosed.length - 1];
+                if (cross1m && Number(candle1m[0]) > Number(state.lastGoldEciShort1mTime)) {
+                    state.lastGoldEciShort1mTime = Number(candle1m[0]);
+                    state.goldEciShortSetup = { triggerTime: Number(candle1m[0]), confirm5mTime: 0, createdAt: Date.now() };
+                    logEvent(`Gold ECI SHORT experiment: 1m candle crossed below ECI SHORT line at ${formatPrice(eci1m.last.stopLong)}. Waiting for a completed bearish 5m confirmation.`);
+                }
+                const candle5m = all5m[all5m.length - 1];
+                if (state.goldEciShortSetup && !state.goldEciShortSetup.confirm5mTime && Number(candle5m[0]) > Number(state.lastGoldEciShort5mTime) && Number(candle5m[0]) >= Number(state.goldEciShortSetup.triggerTime) && Number(candle5m[4]) < Number(candle5m[1]) && eci5m.last.close < eci5m.last.stopLong) {
+                    state.lastGoldEciShort5mTime = Number(candle5m[0]);
+                    state.goldEciShortSetup.confirm5mTime = Number(candle5m[0]);
+                    logEvent(`Gold ECI SHORT experiment: completed bearish 5m candle confirmed below its ECI SHORT line at ${formatPrice(eci5m.last.stopLong)}. Waiting for the first 15m ECI SHORT cross.`);
+                }
+                const candle15m = state.structureClosed[state.structureClosed.length - 1];
+                const cross15m = eci15m.previous.close >= eci15m.previous.stopLong && eci15m.last.close < eci15m.last.stopLong && Number(candle15m[4]) < Number(candle15m[1]);
+                if (state.goldEciShortSetup && state.goldEciShortSetup.confirm5mTime && cross15m && Number(candle15m[0]) > Number(state.lastGoldEciShort15mTime) && Number(candle15m[0]) >= Number(state.goldEciShortSetup.confirm5mTime)) {
+                    state.lastGoldEciShort15mTime = Number(candle15m[0]);
+                    const eciLine = Number(eci15m.last.stopLong);
+                    const candleHigh = Number(candle15m[2]);
+                    let limitPrice = eciLine > price ? eciLine : candleHigh * 1.0002;
+                    if (!(Number.isFinite(limitPrice) && limitPrice > price)) {
+                        state.goldEciShortSetup = null;
+                        setMessage('The first 15m ECI SHORT cross confirmed, but neither the ECI line nor a price just above the bearish candle is above current price. Waiting for a fresh sequence.');
+                        logEvent('Gold ECI SHORT setup skipped because no valid above-market short limit price was available.');
+                    } else {
+                        const level = { type: 'ECI SHORT line / bearish 15m candle', price: limitPrice };
+                        state.pending = { kind: 'gold-eci-short-retest', market: 'GOLD', direction: 'short', level, limitPrice, tolerance, atr, startedAt: Date.now(), triggerCandleTime: null, lastEvaluatedTime: null, sourceCandleTime: Number(candle15m[0]) };
+                        state.goldEciShortSetup = null;
+                        logEvent(`Gold ECI SHORT experiment: first completed 15m ECI cross confirmed. Paper SHORT limit placed at ${formatPrice(limitPrice)} (ECI line ${formatPrice(eciLine)}; bearish 15m high ${formatPrice(candleHigh)}). Waiting for retest, maximum 30 minutes.`);
+                        setMessage(`Gold ECI SHORT confirmed on 1m → 5m → 15m. Paper limit waiting at ${formatPrice(limitPrice)} for a retest. Existing stop/target management will apply if filled.`);
+                    }
+                    savePersistentState();
+                    return;
+                }
+                if (!state.goldEciShortSetup) setMessage('Gold ECI SHORT retest enabled. Waiting for a fresh 1m cross below the ECI SHORT line.');
+                else if (!state.goldEciShortSetup.confirm5mTime) setMessage('Gold ECI SHORT setup detected on 1m. Waiting for a completed bearish 5m candle below its ECI SHORT line.');
+                else setMessage('Gold ECI SHORT 5m confirmation complete. Waiting for the first completed 15m candle to cross below its ECI SHORT line.');
+                savePersistentState();
+                return;
+            }
+
             // Pause all NEW entry paths (including force-limit and pending limits) in sideways conditions.
             // Existing positions have already been managed earlier in cycle(), so SL/TP/profit protection continue.
             const sidewaysCheck = detectSidewaysMarket(state.confirmClosed, trend, atr);
-            if (sidewaysCheck.sideways) {
+            const goldExperimentActive = market === 'GOLD' && (state.goldEciShortRetestEnabled || state.marketEntryTestRequest || state.pending?.kind === 'gold-eci-short-retest');
+            if (sidewaysCheck.sideways && !goldExperimentActive) {
                 if (state.pending) resetPending('sideways-market filter activated; new entries are paused');
                 if (!state.sidewaysPaused) {
                     logEvent(`${marketName(market)} sideways-market filter activated. New entries paused: ${sidewaysCheck.reason}.`);
@@ -7858,6 +7984,33 @@ setInterval(refreshMultiTimeframePanel, 60000);
                         }
                     }
                 }
+            }
+
+            if (state.pending && state.pending.kind === 'gold-eci-short-retest') {
+                const pending = state.pending;
+                if (pending.market !== market) {
+                    resetPending('selected market changed');
+                    state.goldEciShortSetup = null;
+                } else if (Date.now() - pending.startedAt > MAX_LIMIT_PENDING_MINUTES * 60000) {
+                    resetPending('Gold ECI SHORT retest limit expired after 30 minutes');
+                    state.goldEciShortSetup = null;
+                    setMessage('Gold ECI SHORT retest limit expired unfilled. Waiting for a fresh 1m → 5m → 15m sequence.');
+                } else if (price >= pending.limitPrice) {
+                    const opened = openPaperPosition('short', pending.level, latestClosed, pending.atr || atr, pending.tolerance, pending.limitPrice, market, { mode: 'limit', goldEciExperiment: true });
+                    if (opened) {
+                        state.goldEciShortSetup = null;
+                        state.goldEciShortRetestEnabled = false;
+                        const control = $('demoRobotGoldEciShortRetest'); if (control) control.checked = false;
+                        logEvent('Gold ECI SHORT retest experiment filled. The experimental toggle was switched off to prevent duplicate entries; existing paper position management is active.');
+                    } else {
+                        resetPending('paper entry validation failed');
+                        state.goldEciShortSetup = null;
+                    }
+                } else {
+                    setMessage(`Gold ECI SHORT retest limit waiting at ${formatPrice(pending.limitPrice)}. Current price ${formatPrice(price)}; expires in ${Math.max(0, MAX_LIMIT_PENDING_MINUTES - Math.floor((Date.now() - pending.startedAt) / 60000))} min.`);
+                }
+                savePersistentState();
+                return;
             }
 
             if (state.pending) {
@@ -8261,6 +8414,63 @@ setInterval(refreshMultiTimeframePanel, 60000);
         savePersistentState(); renderUi();
     });
 
+    const goldEciShortRetestInput = $('demoRobotGoldEciShortRetest');
+    if (goldEciShortRetestInput) {
+        goldEciShortRetestInput.addEventListener('change', () => {
+            const enabled = Boolean(goldEciShortRetestInput.checked);
+            if (enabled && (!state.enabled || selectedMarket !== 'GOLD' || state.position || state.pending || state.forceLimitMode || state.limitMode || state.marketEntryTestEnabled)) {
+                goldEciShortRetestInput.checked = false;
+                setMessage(!state.enabled ? 'Start the Demo Robot before enabling the Gold ECI SHORT retest test.' : selectedMarket !== 'GOLD' ? 'Select Gold before enabling the Gold ECI SHORT retest test.' : state.position ? 'Close the open paper position before enabling this test.' : state.pending ? 'Cancel or finish the pending setup before enabling this test.' : state.forceLimitMode || state.limitMode ? 'Turn off the existing limit-entry mode before enabling this separate Gold test.' : 'Turn off Market Entry Test before enabling the confirmed retest test.');
+                renderUi(); return;
+            }
+            state.goldEciShortRetestEnabled = enabled;
+            state.goldEciShortSetup = null;
+            if (enabled) {
+                state.forceLimitRequest = null;
+                logEvent('Gold ECI SHORT Retest paper experiment enabled: 1m cross → closed bearish 5m confirmation → first closed 15m cross → limit retest.');
+                setMessage('Gold ECI SHORT retest test enabled. Waiting for a fresh 1m cross below the ECI SHORT line.');
+            } else {
+                if (state.pending?.kind === 'gold-eci-short-retest') resetPending('Gold ECI SHORT retest test disabled');
+                logEvent('Gold ECI SHORT Retest paper experiment disabled.');
+                setMessage('Gold ECI SHORT retest test disabled. Existing strategy settings are unchanged.');
+            }
+            savePersistentState(); renderUi();
+            if (enabled) cycle();
+        });
+    }
+
+    const marketEntryTestInput = $('demoRobotMarketEntryTest');
+    const marketEntryDirectionInput = $('demoRobotMarketEntryDirection');
+    if (marketEntryDirectionInput) {
+        marketEntryDirectionInput.addEventListener('change', () => {
+            state.marketEntryTestDirection = ['auto', 'long', 'short'].includes(marketEntryDirectionInput.value) ? marketEntryDirectionInput.value : 'auto';
+            savePersistentState();
+        });
+    }
+    if (marketEntryTestInput) {
+        marketEntryTestInput.addEventListener('change', () => {
+            const enabled = Boolean(marketEntryTestInput.checked);
+            if (enabled && (!state.enabled || selectedMarket !== 'GOLD' || state.position || state.pending || state.forceLimitMode || state.limitMode || state.goldEciShortRetestEnabled)) {
+                marketEntryTestInput.checked = false;
+                setMessage(!state.enabled ? 'Start the Demo Robot before enabling Market Entry Test.' : selectedMarket !== 'GOLD' ? 'Select Gold before enabling Market Entry Test.' : state.position ? 'Close the open paper position before running a market-entry test.' : state.pending ? 'Cancel or finish the pending setup before running a market-entry test.' : state.forceLimitMode || state.limitMode ? 'Turn off existing limit-entry mode before running Market Entry Test.' : 'Turn off Gold ECI SHORT Retest before running Market Entry Test.');
+                renderUi(); return;
+            }
+            state.marketEntryTestEnabled = enabled;
+            state.marketEntryTestRequest = enabled;
+            if (enabled) {
+                state.forceLimitRequest = null;
+                logEvent(`One-shot Gold Market Entry Test armed; direction ${state.marketEntryTestDirection.toUpperCase()}. No 1m/5m/15m confirmation is required.`);
+                setMessage('Market Entry Test armed. A paper position will open at the current mark on the next validated cycle.');
+            } else {
+                state.marketEntryTestRequest = false;
+                logEvent('Market Entry Test disabled/cancelled.');
+                setMessage('Market Entry Test disabled.');
+            }
+            savePersistentState(); renderUi();
+            if (enabled) cycle();
+        });
+    }
+
     const forceLimitModeInput = $('demoRobotForceLimitMode');
     const autoEntryInput = $('demoRobotAutoEntry');
     const forceLimitRefreshButton = $('demoRobotForceLimitRefresh');
@@ -8464,6 +8674,12 @@ setInterval(refreshMultiTimeframePanel, 60000);
     });
 
     restorePersistentState();
+    const goldRetestControl = $('demoRobotGoldEciShortRetest');
+    if (goldRetestControl) goldRetestControl.checked = Boolean(state.goldEciShortRetestEnabled);
+    const marketTestControl = $('demoRobotMarketEntryTest');
+    if (marketTestControl) marketTestControl.checked = Boolean(state.marketEntryTestEnabled && state.marketEntryTestRequest);
+    const marketEntryDirectionControl = $('demoRobotMarketEntryDirection');
+    if (marketEntryDirectionControl) marketEntryDirectionControl.value = state.marketEntryTestDirection;
     renderUi();
     renderLog();
     if (state.position) {
