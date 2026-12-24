@@ -1868,9 +1868,14 @@ a{color:#68dfff!important}
   margin: 0;
   white-space: normal;
 }
+#demoRobotGoldEciShortRetestControls .demo-limit-toggle,
+#demoRobotMarketEntryTestControls .demo-limit-toggle { cursor: pointer; }
 #demoRobotGoldEciShortRetestControls .demo-limit-toggle input,
 #demoRobotMarketEntryTestControls .demo-limit-toggle input {
-  position: static !important;
+  position: relative !important;
+  z-index: 2;
+  pointer-events: auto;
+  accent-color: #60a5fa;
   display: block;
   width: 14px;
   height: 14px;
@@ -2371,7 +2376,10 @@ a{color:#68dfff!important}
                 <option value="short">SHORT</option>
                 <option value="long">LONG</option>
             </select>
-            <div class="demo-limit-note">If Auto has no active Buy Long/Sell Short signal, the test waits. No live BingX orders are sent.</div>
+            <div class="demo-robot-controls" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+                <button id="demoRobotMarketEntryExecute" class="demo-robot-clear" type="button">Execute Market Entry Now</button>
+            </div>
+            <div class="demo-limit-note">Select Auto, LONG, or SHORT, then click Execute Market Entry Now. This fetches a fresh Gold quote immediately before opening the paper position. Paper only; no live BingX orders are sent.</div>
         </div>
 
         <div class="demo-limit-controls" id="demoRobotAdvancedManualEntryControls">
@@ -7852,6 +7860,18 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 state.lastHourlyFetch = Date.now();
             }
 
+            // The one-shot Gold market-entry button must not be blocked by a missing/stale
+            // dashboard quote. Refresh the quote before the normal price-validity gate.
+            if (market === 'GOLD' && state.marketEntryTestEnabled && state.marketEntryTestRequest && !state.position && !state.pending) {
+                try {
+                    const preflightQuote = await fetchPriceForMarket('GOLD');
+                    if (market !== selectedMarket) return;
+                    if (Number.isFinite(preflightQuote) && preflightQuote > 0) currentPrice = preflightQuote;
+                } catch (preflightError) {
+                    setMessage(`Market Entry Test waiting for a valid fresh Gold quote: ${preflightError?.message || preflightError}. No entry was recorded.`);
+                    return;
+                }
+            }
             const price = selectedMarket === market && Number.isFinite(currentPrice) && currentPrice > 0
                 ? currentPrice
                 : null;
@@ -7914,8 +7934,32 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     savePersistentState();
                     return;
                 }
-                const experimentLevel = { type: 'market-entry-test', price };
-                const opened = openPaperPosition(chosenDirection, experimentLevel, latestClosed, atr, tolerance, price, market, { goldEciExperiment: true, marketEntryTest: true });
+                // Never use a cached candle close or a stale dashboard mark for an immediate market test.
+                // Fetch a fresh quote at execution time and use the exact same value for entry and audit log.
+                let executionPrice;
+                try {
+                    executionPrice = await fetchPriceForMarket('GOLD');
+                } catch (priceError) {
+                    state.marketEntryTestRequest = false;
+                    state.marketEntryTestEnabled = false;
+                    const marketTestInput = $('demoRobotMarketEntryTest'); if (marketTestInput) marketTestInput.checked = false;
+                    setMessage(`Market Entry Test cancelled: fresh Gold quote unavailable (${priceError?.message || priceError}). No paper entry was recorded.`);
+                    logEvent(`Gold MARKET ENTRY TEST cancelled because a fresh execution quote was unavailable: ${priceError?.message || priceError}.`);
+                    savePersistentState();
+                    return;
+                }
+                if (!Number.isFinite(executionPrice) || executionPrice <= 0) {
+                    state.marketEntryTestRequest = false;
+                    state.marketEntryTestEnabled = false;
+                    const marketTestInput = $('demoRobotMarketEntryTest'); if (marketTestInput) marketTestInput.checked = false;
+                    setMessage('Market Entry Test cancelled: fresh Gold quote was invalid. No paper entry was recorded.');
+                    savePersistentState();
+                    return;
+                }
+                currentPrice = executionPrice;
+                const marketPriceEl = $('marketPrice'); if (marketPriceEl) marketPriceEl.textContent = formatPrice(executionPrice);
+                const experimentLevel = { type: 'market-entry-test', price: executionPrice };
+                const opened = openPaperPosition(chosenDirection, experimentLevel, latestClosed, atr, tolerance, executionPrice, market, { goldEciExperiment: true, marketEntryTest: true });
                 state.marketEntryTestRequest = false;
                 state.marketEntryTestEnabled = false;
                 const marketTestInput = $('demoRobotMarketEntryTest'); if (marketTestInput) marketTestInput.checked = false;
@@ -8527,6 +8571,36 @@ setInterval(refreshMultiTimeframePanel, 60000);
 
     const marketEntryTestInput = $('demoRobotMarketEntryTest');
     const marketEntryDirectionInput = $('demoRobotMarketEntryDirection');
+    const marketEntryExecuteButton = $('demoRobotMarketEntryExecute');
+    if (marketEntryExecuteButton) {
+        marketEntryExecuteButton.addEventListener('click', () => {
+            if (!state.enabled) {
+                setMessage('Start the Demo Robot before executing a Market Entry Test.');
+                return;
+            }
+            if (selectedMarket !== 'GOLD') {
+                setMessage('Select Gold before executing this Gold-only paper test.');
+                return;
+            }
+            if (state.position) {
+                setMessage('Close the existing paper position before executing another market-entry test.');
+                return;
+            }
+            if (state.pending || state.forceLimitMode || state.limitMode || state.goldEciShortRetestEnabled) {
+                setMessage('Cancel the pending setup and turn off Force Limit Entry and Gold ECI SHORT Retest before executing this separate test.');
+                return;
+            }
+            state.marketEntryTestDirection = ['auto', 'long', 'short'].includes(marketEntryDirectionInput?.value) ? marketEntryDirectionInput.value : 'auto';
+            state.marketEntryTestEnabled = true;
+            state.marketEntryTestRequest = true;
+            if (marketEntryTestInput) marketEntryTestInput.checked = true;
+            state.forceLimitRequest = null;
+            savePersistentState();
+            logEvent(`Gold MARKET ENTRY TEST execute button clicked; selected direction ${state.marketEntryTestDirection.toUpperCase()}. Fetching a fresh quote before paper entry.`);
+            setMessage('Executing one-shot Gold paper entry: fetching a fresh quote now.');
+            cycle();
+        });
+    }
     if (marketEntryDirectionInput) {
         marketEntryDirectionInput.addEventListener('change', () => {
             state.marketEntryTestDirection = ['auto', 'long', 'short'].includes(marketEntryDirectionInput.value) ? marketEntryDirectionInput.value : 'auto';
