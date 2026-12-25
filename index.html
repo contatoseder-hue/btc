@@ -6616,7 +6616,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 const titleEl = $('demoPositionTitle');
                 const subtitleEl = $('demoPositionSubtitle');
                 if (titleEl) {
-                    titleEl.textContent = p.direction === 'long' ? 'CURRENT OEPN POSITION · LONG' : 'OPEN PAPER POSITION · SHORT';
+                    titleEl.textContent = p.direction === 'long' ? 'CURRENT OPEN POSITION · LONG' : 'OPEN PAPER POSITION · SHORT';
                     titleEl.className = 'demo-position-title demo-position-side ' + p.direction;
                 }
                 if (subtitleEl) subtitleEl.textContent = `${marketName(p.market)} · ${p.hitTP1 ? 'TP1 reached · 20% closed' : 'Position open'} · Live BTC mark when WebSocket is available; other feeds use polling`;
