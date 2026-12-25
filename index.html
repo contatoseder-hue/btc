@@ -2368,7 +2368,7 @@ a{color:#68dfff!important}
         <div class="demo-limit-controls" id="demoRobotMarketEntryTestControls">
             <label class="demo-limit-toggle" for="demoRobotMarketEntryTest">
                 <input id="demoRobotMarketEntryTest" type="checkbox">
-                <span><strong>Market Entry Test · PAPER ONLY</strong><small>One-shot immediate paper entry without waiting for the normal confirmation sequence. Direction follows the dashboard ECI signal when Auto is selected, or use the manual direction below. Choose a direction, then click Execute Market Entry Now to run one paper test.</small></span>
+                <span><strong>Market Entry Test · BTC / GOLD · PAPER ONLY</strong><small>One-shot immediate paper entry without waiting for the normal confirmation sequence. Supports BTC and Gold. Auto follows the dashboard ECI signal; you can also choose LONG or SHORT. This is separate from automatic strategy entries.</small></span>
             </label>
             <label for="demoRobotMarketEntryDirection" style="display:block;margin-top:8px;font-size:12px;color:#cbd5e1;">Market-test direction</label>
             <select id="demoRobotMarketEntryDirection" style="width:100%;margin-top:4px;">
@@ -2379,7 +2379,7 @@ a{color:#68dfff!important}
             <div class="demo-robot-controls" style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
                 <button id="demoRobotMarketEntryExecute" class="demo-robot-clear" type="button">Execute Market Entry Now</button>
             </div>
-            <div class="demo-limit-note">Select Auto, LONG, or SHORT, then click Execute Market Entry Now. This fetches a fresh Gold quote immediately before opening the paper position. Paper only; no live BingX orders are sent.</div>
+            <div class="demo-limit-note">Select BTC or Gold, choose Auto, LONG, or SHORT, then click Execute Market Entry Now. The dashboard fetches a fresh quote for the selected market. This bypasses normal entry confirmations for this one paper test only; stop-loss, targets, and position management remain active. No live BingX orders are sent.</div>
         </div>
 
         <div class="demo-limit-controls" id="demoRobotAdvancedManualEntryControls">
@@ -6928,8 +6928,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
             setMessage('Entry price is unavailable; no demo entry recorded.');
             return false;
         }
-        const hourlyGuard = (options.manualAdvanced || options.eciReversal || options.goldEciExperiment)
-            ? { blocked: false, reason: options.eciReversal ? 'confirmed ECI 5m reversal' : (options.goldEciExperiment ? 'separate Gold ECI paper experiment' : 'advanced manual entry override') }
+        const hourlyGuard = (options.manualAdvanced || options.eciReversal || options.goldEciExperiment || options.marketEntryTest)
+            ? { blocked: false, reason: options.eciReversal ? 'confirmed ECI 5m reversal' : (options.marketEntryTest ? 'explicit one-shot market entry test' : (options.goldEciExperiment ? 'separate Gold ECI paper experiment' : 'advanced manual entry override')) }
             : checkHourlyPullbackRejection(direction, entryPrice, state.structureClosed, state.hourlyClosed, market);
         if (hourlyGuard.blocked) {
             setMessage(`ENTRY FILTER: ${hourlyGuard.reason}`);
@@ -6938,12 +6938,12 @@ setInterval(refreshMultiTimeframePanel, 60000);
         }
         const isLimitFill = options.mode === 'limit';
         const maxChase = tolerance * 2.5;
-        if (!options.goldEciExperiment && !isLimitFill && direction === 'long' && (entryPrice < level.price || entryPrice - level.price > maxChase)) {
+        if (!options.goldEciExperiment && !options.marketEntryTest && !isLimitFill && direction === 'long' && (entryPrice < level.price || entryPrice - level.price > maxChase)) {
             setMessage('Confirmation candle appeared, but price moved too far from support. No chasing; waiting for another setup.');
             logEvent('No entry: confirmation was valid, but price had moved too far from support.');
             return false;
         }
-        if (!options.goldEciExperiment && !isLimitFill && direction === 'short' && (entryPrice > level.price || level.price - entryPrice > maxChase)) {
+        if (!options.goldEciExperiment && !options.marketEntryTest && !isLimitFill && direction === 'short' && (entryPrice > level.price || level.price - entryPrice > maxChase)) {
             setMessage('Confirmation candle appeared, but price moved too far from resistance. No chasing; waiting for another setup.');
             logEvent('No entry: confirmation was valid, but price had moved too far from resistance.');
             return false;
@@ -8600,8 +8600,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
     const marketEntryExecuteButton = $('demoRobotMarketEntryExecute');
     if (marketEntryExecuteButton) {
         marketEntryExecuteButton.addEventListener('click', async () => {
-            if (selectedMarket !== 'GOLD') {
-                setMessage('Select Gold, choose LONG or SHORT, then click Execute Market Entry Now.');
+            if (!['BTC', 'GOLD'].includes(selectedMarket)) {
+                setMessage('Select BTC or Gold, choose LONG or SHORT, then click Execute Market Entry Now.');
                 return;
             }
             if (state.position) {
@@ -8630,11 +8630,12 @@ setInterval(refreshMultiTimeframePanel, 60000);
             state.limitMode = false;
             state.goldEciShortRetestEnabled = false;
             savePersistentState();
-            setMessage(`Fetching a fresh Binance Spot PAXG/USDT quote for PAPER ${direction.toUpperCase()} entry…`);
+            const entryMarket = selectedMarket;
+            setMessage(`Fetching a fresh ${entryMarket === 'GOLD' ? 'Binance Spot PAXG/USDT' : 'BTC'} quote for PAPER ${direction.toUpperCase()} entry…`);
             try {
-                const executionPrice = await fetchPriceForMarket('GOLD');
+                const executionPrice = await fetchPriceForMarket(entryMarket);
                 if (!Number.isFinite(executionPrice) || executionPrice <= 0) {
-                    throw new Error('Binance Spot returned an invalid PAXG/USDT quote.');
+                    throw new Error(`${entryMarket} price feed returned an invalid quote.`);
                 }
                 // Recheck after the asynchronous quote request in case another action opened a position.
                 if (state.position) {
@@ -8647,16 +8648,16 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 const atrForTest = averageTrueRange(state.confirmClosed, 14);
                 const toleranceForTest = Math.max(executionPrice * 0.00025, Number.isFinite(atrForTest) ? atrForTest * 0.35 : 0);
                 const experimentLevel = { type: 'market-entry-test', price: executionPrice };
-                const opened = openPaperPosition(direction, experimentLevel, state.confirmClosed[state.confirmClosed.length - 1] || null, atrForTest, toleranceForTest, executionPrice, 'GOLD', { goldEciExperiment: true, marketEntryTest: true });
+                const opened = openPaperPosition(direction, experimentLevel, state.confirmClosed[state.confirmClosed.length - 1] || null, atrForTest, toleranceForTest, executionPrice, entryMarket, { marketEntryTest: true, ...(entryMarket === 'GOLD' ? { goldEciExperiment: true } : {}) });
                 state.marketEntryTestEnabled = false;
                 state.marketEntryTestRequest = false;
                 const marketTestInput = $('demoRobotMarketEntryTest');
                 if (marketTestInput) marketTestInput.checked = false;
                 if (opened) {
-                    setMessage(`PAPER ${direction.toUpperCase()} opened at fresh Binance Spot PAXG/USDT price ${formatPrice(executionPrice)}. Existing stop-loss and target management apply. No live order was sent.`);
-                    logEvent(`Gold MARKET ENTRY TEST ${direction.toUpperCase()} opened at fresh Binance Spot PAXGUSDT quote ${formatPrice(executionPrice)}. One-shot paper entry; normal signal/confirmation filters bypassed; existing stop/targets retained.`);
+                    setMessage(`PAPER ${entryMarket} ${direction.toUpperCase()} opened at fresh quote ${formatPrice(executionPrice)}. Existing stop-loss and target management apply. No live order was sent.`);
+                    logEvent(`${entryMarket} MARKET ENTRY TEST ${direction.toUpperCase()} opened at fresh ${entryMarket === 'GOLD' ? 'Binance Spot PAXGUSDT' : 'BTC'} quote ${formatPrice(executionPrice)}. One-shot paper entry; normal signal/confirmation filters bypassed; existing stop/targets retained.`);
                 } else {
-                    logEvent(`Gold MARKET ENTRY TEST ${direction.toUpperCase()} rejected at fresh Binance Spot PAXGUSDT quote ${formatPrice(executionPrice)}; no position opened.`);
+                    logEvent(`${entryMarket} MARKET ENTRY TEST ${direction.toUpperCase()} rejected at fresh quote ${formatPrice(executionPrice)}; no position opened.`);
                 }
                 savePersistentState();
                 renderUi();
@@ -8666,7 +8667,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 const marketTestInput = $('demoRobotMarketEntryTest');
                 if (marketTestInput) marketTestInput.checked = false;
                 setMessage(`Market Entry Test failed: ${error?.message || String(error)}. No paper entry was recorded.`);
-                logEvent(`Gold MARKET ENTRY TEST failed: ${error?.message || String(error)}.`);
+                logEvent(`${selectedMarket} MARKET ENTRY TEST failed: ${error?.message || String(error)}.`);
                 savePersistentState();
                 renderUi();
             } finally {
