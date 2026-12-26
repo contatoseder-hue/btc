@@ -6397,6 +6397,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
         state.levels = { support: null, resistance: null };
         state.levelsMarket = market;
         state.trend = null;
+        state.sidewaysPaused = false;
+        state.sidewaysReason = '';
     }
 
     function setMessage(message) {
@@ -7506,21 +7508,21 @@ setInterval(refreshMultiTimeframePanel, 60000);
             return { blocked: true, reason: 'Waiting for closed 1h and 15m candles for the entry-location check.' };
         }
         const hour = closed1h[closed1h.length - 1];
-        const hourOpen = Number(hour[1]);
         const hourHigh = Number(hour[2]);
         const hourLow = Number(hour[3]);
-        const hourClose = Number(hour[4]);
         const range = hourHigh - hourLow;
-        if (![hourOpen, hourHigh, hourLow, hourClose, range].every(Number.isFinite) || range <= 0 || hourHigh <= hourLow) {
+        if (![hourHigh, hourLow, range].every(Number.isFinite) || range <= 0 || hourHigh <= hourLow) {
             return { blocked: true, reason: 'The previous closed 1h candle has an invalid range; waiting for fresh data.' };
         }
 
         // Entry zone is the outer 15% of the previous closed 1h candle's range.
+        // Direction is confirmed by the 15m rejection and existing ECI/WMA/1m rules.
+        // Do not require the prior 1h candle itself to be the same color as the trade:
+        // a pullback into the hourly high can occur on a bullish hour before SHORT rejection,
+        // and a pullback into the hourly low can occur on a bearish hour before LONG rejection.
         const zoneFraction = 0.15;
         const nearHigh = price >= hourHigh - range * zoneFraction && price <= hourHigh;
         const nearLow = price <= hourLow + range * zoneFraction && price >= hourLow;
-        const bearishHour = hourClose < hourOpen;
-        const bullishHour = hourClose > hourOpen;
         const latest = closed15m[closed15m.length - 1];
         const previous = closed15m[closed15m.length - 2];
         const candleHigh = Number(latest[2]);
@@ -7544,13 +7546,11 @@ setInterval(refreshMultiTimeframePanel, 60000);
             closeLocation >= 0.60 && candleClose > previousClose;
 
         if (direction === 'short') {
-            if (!bearishHour) return { blocked: true, reason: 'SHORT requires the previous fully closed 1h candle to be bearish (close below open). Waiting.' };
             if (!nearHigh) return { blocked: true, reason: 'SHORT requires price near the previous closed 1h high; waiting at the top entry zone.' };
             if (!rejectionAtHigh) return { blocked: true, reason: 'Price is in the 1h high zone, but the latest closed 15m candle has not confirmed bearish rejection. Waiting before SHORT entry.' };
             return { blocked: false, reason: '1h high zone and 15m bearish rejection confirmed' };
         }
         if (direction === 'long') {
-            if (!bullishHour) return { blocked: true, reason: 'LONG requires the previous fully closed 1h candle to be bullish/green (close above open). Waiting.' };
             if (!nearLow) return { blocked: true, reason: 'LONG requires price near the previous closed 1h low; waiting at the bottom entry zone.' };
             if (!rejectionAtLow) return { blocked: true, reason: 'Price is in the 1h low zone, but the latest closed 15m candle has not confirmed bullish rejection. Waiting before LONG entry.' };
             return { blocked: false, reason: '1h low zone and 15m bullish rejection confirmed' };
@@ -7955,6 +7955,40 @@ setInterval(refreshMultiTimeframePanel, 60000);
             const price = selectedMarket === market && Number.isFinite(currentPrice) && currentPrice > 0
                 ? currentPrice
                 : null;
+
+            // Update the Scalp Signal sideways warning as soon as closed-candle data is ready,
+            // before a missing quote or later entry check can return early. This is display/filter
+            // logic only; it does not alter the strategy's confirmations or position management.
+            const advancedManualActive = Boolean(state.advancedEntryRequest || (state.pending && state.pending.kind === 'advanced-manual-limit'));
+            let trend = null;
+            let atr = NaN;
+            if (state.confirmClosed.length >= 200) {
+                trend = calcTrend(state.confirmClosed);
+                state.trend = trend;
+                atr = averageTrueRange(state.confirmClosed, 14);
+                const manualMarketEntryTest = Boolean(state.marketEntryTestRequest && state.marketEntryTestEnabled);
+                if (!advancedManualActive) {
+                    const sidewaysCheck = detectSidewaysMarket(state.confirmClosed, trend, atr);
+                    if (sidewaysCheck.sideways && !manualMarketEntryTest) {
+                        if (state.pending) resetPending('sideways-market filter activated; new entries are paused');
+                        if (!state.sidewaysPaused) {
+                            logEvent(`${marketName(market)} sideways-market filter activated. New entries paused: ${sidewaysCheck.reason}.`);
+                        }
+                        state.sidewaysPaused = true;
+                        state.sidewaysReason = sidewaysCheck.reason;
+                        setMessage(`SIDEWAYS MARKET: new automatic entries paused. ${sidewaysCheck.reason}. Existing-position protection remains active. Waiting for clearer directional movement.`);
+                        savePersistentState();
+                        renderUi();
+                        return;
+                    }
+                    if (state.sidewaysPaused) {
+                        logEvent(`${marketName(market)} sideways-market filter cleared. Existing ECI, WMA, structure, and candle-confirmation rules must still agree before a new entry.`);
+                        state.sidewaysPaused = false;
+                        state.sidewaysReason = '';
+                        renderUi();
+                    }
+                }
+            }
             if (!Number.isFinite(price)) {
                 // Do not leave an Advanced Manual Entry showing as pending forever if the
                 // mark-price feed is temporarily unavailable at the end of its 1m window.
@@ -7987,15 +8021,12 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 processAdvancedManualEntry(market, price, advancedAtr);
                 return;
             }
-            if (state.confirmClosed.length < 200) {
+            if (!trend || state.confirmClosed.length < 200) {
                 state.trend = { direction: 'neutral', label: `Need 200 closed 1m bars (${state.confirmClosed.length} available)` };
                 setMessage('Waiting for enough closed 1-minute candles to calculate WMA 100/200.');
                 return;
             }
 
-            const trend = calcTrend(state.confirmClosed);
-            state.trend = trend;
-            const atr = averageTrueRange(state.confirmClosed, 14);
             const tolerance = Math.max(price * 0.00025, Number.isFinite(atr) ? atr * 0.35 : 0);
             const levels = findStableSwingLevels(state.structureClosed, price, tolerance, state.levels, state.levelsMarket, market);
             state.levels = levels;
@@ -8004,29 +8035,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
             const signalDirection = directionFromSignal(lastScalpSignal);
             const latestClosed = state.confirmClosed[state.confirmClosed.length - 1];
             const previousClosed = state.confirmClosed[state.confirmClosed.length - 2];
-
-            // Apply the same sideways-market protection before any automatic entry path,
-            // including the experimental Gold ECI retest path. Explicit one-shot Market
-            // Entry Test remains a manual paper-only override; open positions are managed above.
-            const sidewaysCheck = detectSidewaysMarket(state.confirmClosed, trend, atr);
-            const manualMarketEntryTest = Boolean(state.marketEntryTestRequest && state.marketEntryTestEnabled);
-            if (sidewaysCheck.sideways && !manualMarketEntryTest) {
-                if (state.pending) resetPending('sideways-market filter activated; new entries are paused');
-                if (!state.sidewaysPaused) {
-                    logEvent(`${marketName(market)} sideways-market filter activated. New entries paused: ${sidewaysCheck.reason}.`);
-                }
-                state.sidewaysPaused = true;
-                state.sidewaysReason = sidewaysCheck.reason;
-                setMessage(`SIDEWAYS MARKET: new automatic entries paused. ${sidewaysCheck.reason}. Existing-position protection remains active. Waiting for clearer directional movement.`);
-                savePersistentState();
-                renderUi();
-                return;
-            }
-            if (state.sidewaysPaused) {
-                logEvent(`${marketName(market)} sideways-market filter cleared. Existing ECI, WMA, structure, and candle-confirmation rules must still agree before a new entry.`);
-                state.sidewaysPaused = false;
-                state.sidewaysReason = '';
-            }
 
             // Separate Gold ECI short setup: 1m cross, completed bearish 5m confirmation,
             // then the first completed 15m cross. This path is independent of the legacy force-limit filters.
