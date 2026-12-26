@@ -2044,6 +2044,9 @@ a{color:#68dfff!important}
         <div class="section-title">
             Scalp Signal
         </div>
+        <div id="sidewaysMarketAlert" role="status" aria-live="polite" style="display:none;margin:0 0 12px;padding:10px 12px;border:1px solid rgba(245,158,11,.65);border-radius:8px;background:rgba(120,74,8,.22);color:#fbbf24;font-size:12px;line-height:1.45;font-weight:700;">
+            SIDEWAYS MARKET: automatic entries are paused. The alert will disappear when market conditions clear.
+        </div>
 
         <div class="status-box">
             <div class="status-row">
@@ -5920,7 +5923,8 @@ setInterval(refreshMultiTimeframePanel, 60000);
         maxRiskUsd: 10,
         assumedFeeRatePct: 0.05,
         cooldownUntil: 0,
-        sidewaysPaused: false
+        sidewaysPaused: false,
+        sidewaysReason: ''
     };
 
     const STORAGE_KEY = 'goldEciDemoRobotState_earlyReversalFresh_v1';
@@ -6417,6 +6421,13 @@ setInterval(refreshMultiTimeframePanel, 60000);
     }
 
     function renderUi() {
+        const sidewaysAlert = $('sidewaysMarketAlert');
+        if (sidewaysAlert) {
+            sidewaysAlert.style.display = state.sidewaysPaused ? 'block' : 'none';
+            sidewaysAlert.textContent = state.sidewaysPaused
+                ? `SIDEWAYS MARKET: automatic entries are paused. ${state.sidewaysReason || 'Waiting for clearer directional movement.'} Existing-position protection remains active.`
+                : '';
+        }
         const badge = $('demoRobotBadge');
         const toggle = $('demoRobotToggle');
         const message = $('demoRobotMessage');
@@ -6616,7 +6627,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 const titleEl = $('demoPositionTitle');
                 const subtitleEl = $('demoPositionSubtitle');
                 if (titleEl) {
-                    titleEl.textContent = p.direction === 'long' ? 'CURRENT OPEN POSITION · LONG' : 'OPEN PAPER POSITION · SHORT';
+                    titleEl.textContent = p.direction === 'long' ? 'OPEN PAPER POSITION · LONG' : 'OPEN PAPER POSITION · SHORT';
                     titleEl.className = 'demo-position-title demo-position-side ' + p.direction;
                 }
                 if (subtitleEl) subtitleEl.textContent = `${marketName(p.market)} · ${p.hitTP1 ? 'TP1 reached · 20% closed' : 'Position open'} · Live BTC mark when WebSocket is available; other feeds use polling`;
@@ -7994,6 +8005,29 @@ setInterval(refreshMultiTimeframePanel, 60000);
             const latestClosed = state.confirmClosed[state.confirmClosed.length - 1];
             const previousClosed = state.confirmClosed[state.confirmClosed.length - 2];
 
+            // Apply the same sideways-market protection before any automatic entry path,
+            // including the experimental Gold ECI retest path. Explicit one-shot Market
+            // Entry Test remains a manual paper-only override; open positions are managed above.
+            const sidewaysCheck = detectSidewaysMarket(state.confirmClosed, trend, atr);
+            const manualMarketEntryTest = Boolean(state.marketEntryTestRequest && state.marketEntryTestEnabled);
+            if (sidewaysCheck.sideways && !manualMarketEntryTest) {
+                if (state.pending) resetPending('sideways-market filter activated; new entries are paused');
+                if (!state.sidewaysPaused) {
+                    logEvent(`${marketName(market)} sideways-market filter activated. New entries paused: ${sidewaysCheck.reason}.`);
+                }
+                state.sidewaysPaused = true;
+                state.sidewaysReason = sidewaysCheck.reason;
+                setMessage(`SIDEWAYS MARKET: new automatic entries paused. ${sidewaysCheck.reason}. Existing-position protection remains active. Waiting for clearer directional movement.`);
+                savePersistentState();
+                renderUi();
+                return;
+            }
+            if (state.sidewaysPaused) {
+                logEvent(`${marketName(market)} sideways-market filter cleared. Existing ECI, WMA, structure, and candle-confirmation rules must still agree before a new entry.`);
+                state.sidewaysPaused = false;
+                state.sidewaysReason = '';
+            }
+
             // Separate Gold ECI short setup: 1m cross, completed bearish 5m confirmation,
             // then the first completed 15m cross. This path is independent of the legacy force-limit filters.
             if (market === 'GOLD' && state.goldEciShortRetestEnabled && !state.position && !state.pending) {
@@ -8052,25 +8086,6 @@ setInterval(refreshMultiTimeframePanel, 60000);
                 else setMessage('Gold ECI SHORT 5m confirmation complete. Waiting for the first completed 15m candle to cross below its ECI SHORT line.');
                 savePersistentState();
                 return;
-            }
-
-            // Pause all NEW entry paths (including force-limit and pending limits) in sideways conditions.
-            // Existing positions have already been managed earlier in cycle(), so SL/TP/profit protection continue.
-            const sidewaysCheck = detectSidewaysMarket(state.confirmClosed, trend, atr);
-            const goldExperimentActive = market === 'GOLD' && (state.goldEciShortRetestEnabled || state.marketEntryTestRequest || state.pending?.kind === 'gold-eci-short-retest');
-            if (sidewaysCheck.sideways && !goldExperimentActive) {
-                if (state.pending) resetPending('sideways-market filter activated; new entries are paused');
-                if (!state.sidewaysPaused) {
-                    logEvent(`${marketName(market)} sideways-market filter activated. New entries paused: ${sidewaysCheck.reason}.`);
-                }
-                state.sidewaysPaused = true;
-                setMessage(`SIDEWAYS MARKET: new entries paused. ${sidewaysCheck.reason}. Existing-position protection remains active. Waiting for clearer directional movement.`);
-                savePersistentState();
-                return;
-            }
-            if (state.sidewaysPaused) {
-                logEvent(`${marketName(market)} sideways-market filter cleared. Existing ECI, WMA, structure, and candle-confirmation rules must still agree before a new entry.`);
-                state.sidewaysPaused = false;
             }
 
             // Force Limit Entry: use the close of a fully closed 5-minute candle as the limit price.
