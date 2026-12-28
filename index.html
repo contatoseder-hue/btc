@@ -3699,7 +3699,7 @@ async function fetchCurrentPrice() {
             if (capPrice) capPrice.textContent = `$${(price / 1000).toFixed(2)}K`;
             const live = document.getElementById("marketPriceLive");
             if (live) {
-                live.innerHTML = '<img class="live-signal-gif" src="https://cdn3.emoji.gg/emojis/8218-alert.gif" alt="Live signal" width="20" height="20"><span>LIVE • BINANCE SPOT PAXG/USDT</span>';
+                live.textContent = 'LIVE • BINANCE SPOT PAXG/USDT';
                 live.style.color = "#22c55e";
             }
             const line = document.getElementById("priceLine");
@@ -3739,7 +3739,7 @@ async function fetchCurrentPrice() {
         if (requestMarket === "GOLD") { const capPrice = document.getElementById("terminalMarketCapValue"); if (capPrice) capPrice.textContent = `$${(currentPrice / 1000).toFixed(2)}K`; }
         const marketPriceLive = document.getElementById("marketPriceLive");
         if (marketPriceLive) {
-            marketPriceLive.innerHTML = `<img class="live-signal-gif" src="https://cdn3.emoji.gg/emojis/8218-alert.gif" alt="Live signal" width="20" height="20"><span>LIVE • ${getMarketPriceSourceBadge(requestMarket)}</span>`;
+            marketPriceLive.textContent = `LIVE • ${getMarketPriceSourceBadge(requestMarket)}`;
             marketPriceLive.style.color = "#22c55e";
         }
         const market = getMarketConfig();
@@ -3760,7 +3760,7 @@ async function fetchCurrentPrice() {
                 if (capPrice) capPrice.textContent = `$${(currentPrice / 1000).toFixed(2)}K`;
                 const marketPriceLive = document.getElementById("marketPriceLive");
                 if (marketPriceLive) {
-                    marketPriceLive.innerHTML = '<img class="live-signal-gif" src="https://cdn3.emoji.gg/emojis/8218-alert.gif" alt="Live signal" width="20" height="20"><span>LIVE • BINANCE SPOT PAXG/USDT (DIRECT FALLBACK)</span>';
+                    marketPriceLive.textContent = 'LIVE • BINANCE SPOT PAXG/USDT (DIRECT FALLBACK)';
                     marketPriceLive.style.color = "#22c55e";
                 }
                 const priceLine = document.getElementById("priceLine");
