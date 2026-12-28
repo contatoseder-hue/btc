@@ -9612,5 +9612,62 @@ setInterval(refreshMultiTimeframePanel, 60000);
 })();
 </script>
 
+
+<style id="login-panel-layout-fix">
+/* Login-only presentation fix: show authentication as a centered overlay, not a grid item. */
+body:has(#supabaseAuthCard.terminal-auth-open)::after{
+  content:"";position:fixed;inset:0;background:rgba(1,7,15,.78);
+  backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);z-index:9997;
+}
+#supabaseAuthCard.terminal-auth-open{
+  display:block!important;position:fixed!important;top:50%!important;left:50%!important;
+  right:auto!important;bottom:auto!important;transform:translate(-50%,-50%)!important;
+  width:min(560px,calc(100vw - 28px))!important;max-width:560px!important;
+  max-height:calc(100dvh - 28px)!important;overflow:auto!important;
+  margin:0!important;padding:24px!important;grid-area:auto!important;
+  z-index:9998!important;box-sizing:border-box!important;
+  border:1px solid rgba(56,218,250,.42)!important;
+  border-radius:16px!important;background:linear-gradient(145deg,#0c1c2f,#050f1c)!important;
+  box-shadow:0 24px 80px rgba(0,0,0,.62),0 0 28px rgba(0,180,240,.12)!important;
+}
+#supabaseAuthCard .terminal-auth-close{
+  float:right;display:inline-flex;align-items:center;justify-content:center;
+  width:34px;height:34px;min-height:34px;padding:0;margin:-7px -7px 8px 12px;
+  border:1px solid rgba(148,163,184,.35)!important;border-radius:9px!important;
+  background:#102238!important;color:#e5f4ff!important;font-size:20px!important;
+  line-height:1;cursor:pointer;
+}
+#supabaseAuthCard #supabaseAuthTitle{clear:none;margin:0 40px 10px 0!important;font-size:19px!important;}
+#supabaseAuthCard .supabase-auth-grid{grid-template-columns:minmax(0,1fr)!important;}
+#supabaseAuthCard .supabase-auth-actions{display:grid!important;grid-template-columns:minmax(0,1fr)!important;}
+#supabaseAuthCard .supabase-auth-actions button{width:100%;min-width:0;min-height:42px;}
+#supabaseAuthCard input{box-sizing:border-box;}
+@media(max-width:600px){
+  #supabaseAuthCard.terminal-auth-open{padding:18px!important;border-radius:13px!important;}
+  #supabaseAuthCard .supabase-auth-note{font-size:12px!important;}
+}
+@media(prefers-reduced-motion:no-preference){
+  #supabaseAuthCard.terminal-auth-open{animation:loginPanelAppear .16s ease-out;}
+  @keyframes loginPanelAppear{from{opacity:0;transform:translate(-50%,-48%) scale(.985)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+}
+</style>
+<script id="login-panel-layout-fix-script">
+(function(){
+  'use strict';
+  function setupLoginPanel(){
+    const panel=document.getElementById('supabaseAuthCard');
+    if(!panel||panel.dataset.layoutFixReady==='1')return;
+    panel.dataset.layoutFixReady='1';
+    const close=document.createElement('button');
+    close.type='button';close.className='terminal-auth-close';close.setAttribute('aria-label','Close login panel');close.title='Close';close.textContent='×';
+    panel.insertBefore(close,panel.firstChild);
+    function closePanel(){panel.classList.remove('terminal-auth-open');}
+    close.addEventListener('click',closePanel);
+    document.addEventListener('keydown',function(event){if(event.key==='Escape'&&panel.classList.contains('terminal-auth-open'))closePanel();});
+  }
+  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setupLoginPanel,{once:true});else setupLoginPanel();
+})();
+</script>
+
 </body>
 </html>
