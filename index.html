@@ -15,7 +15,7 @@
   gtag('config', 'G-9Z13YR0YK0');
 </script>
 
-<title>XAU/USD Gold 15m Scalp Dashboard</title>
+<title>Gold PAXG/USDT Proxy 15m Scalp Dashboard</title>
 
 <style>
     * {
@@ -1990,7 +1990,7 @@ a{color:#68dfff!important}
         <div style="max-width:420px;margin:0 auto 16px;">
             <div class="label" style="text-align:left;">Select Market</div>
             <select id="marketSelect" onchange="switchMarket(this.value)">
-                <option value="GOLD" selected>🟡 Gold / USD (XAU/USD)</option>
+                <option value="GOLD" selected>🟡 Gold / USD (Binance PAXG/USDT proxy)</option>
                 <option value="BTC">🟠 Bitcoin / USD (BTC/USD)</option>
                 <option value="SILVER">⚪ Silver / USD (XAG/USD)</option>
                 <option value="NASDAQ">📈 NASDAQ / US Tech 100</option>
@@ -2026,7 +2026,7 @@ a{color:#68dfff!important}
         </div>
 
         <div id="biasLine" class="bias-line waiting">
-            XAU/USD - WAITING
+            GOLD · PAXG/USDT PROXY - WAITING
         </div>
 
         <div id="overallStatus" class="overall neutral">
@@ -2045,7 +2045,7 @@ a{color:#68dfff!important}
             Scalp Signal
         </div>
         <div id="sidewaysMarketAlert" role="status" aria-live="polite" style="display:none;margin:0 0 12px;padding:10px 12px;border:1px solid rgba(245,158,11,.65);border-radius:8px;background:rgba(120,74,8,.22);color:#fbbf24;font-size:12px;line-height:1.45;font-weight:700;">
-            SIDEWAYS MARKET: automatic entries are paused. The alert will disappear when market conditions clear.
+            SIDEWAYS MARKET: DO NOT OPEN A NEW POSITION. Low directional efficiency (0.00).
         </div>
 
         <div class="status-box">
@@ -2701,7 +2701,7 @@ a{color:#68dfff!important}
     <div class="card tradingview-card" id="tradingViewChartCard">
 
         <div class="section-title" id="chartTitle">
-            TradingView — XAU/USD 15m
+            TradingView — Binance PAXG/USDT 15m
         </div>
         <button type="button" id="mobileChartClose" class="mobile-chart-close" aria-label="Close expanded chart">CLOSE CHART</button>
 
@@ -3472,7 +3472,7 @@ function getMarketConfig() {
     }
     if (selectedMarket === "GOLD") {
         return {
-            label: "XAU/USD",
+            label: "PAXG/USDT proxy",
             name: "Gold",
             yahoo: GOLD_SYMBOL,
             dataSymbol: "PAXGUSDT",
@@ -4774,31 +4774,54 @@ function getMtfTargetCandles(sourceCandles, frame) {
         : sourceCandles;
 }
 
-// Direct, read-only fallbacks for Gold market data. The Worker remains the primary
-// source. If it is unavailable, use Binance's public PAXGUSDT Spot market-data API
-// for the same instrument. These requests only read public prices/candles and cannot place orders.
+// Gold quote source of truth: Binance Spot PAXGUSDT. Share one in-flight request
+// and a brief cache between the live-price panel and open-position mark/PnL so they
+// cannot race separate requests and show different last-known prices.
+let directGoldSpotQuoteCache = null;
+let directGoldSpotQuoteAt = 0;
+let directGoldSpotQuotePromise = null;
 async function fetchDirectGoldSpotPrice() {
-    const bases = [
-        "https://data-api.binance.vision",
-        "https://api.binance.com"
-    ];
-    let lastError = null;
-    for (const base of bases) {
-        try {
-            const url = `${base}/api/v3/ticker/price?symbol=PAXGUSDT`;
-            const response = await fetch(url, { cache: "no-store", headers: { "Accept": "application/json" } });
-            const payload = await response.json().catch(() => ({}));
-            if (!response.ok) throw new Error(`HTTP ${response.status}: ${payload?.msg || payload?.message || payload?.code || "no details"}`);
-            const price = Number(payload?.price);
-            if (payload?.symbol !== "PAXGUSDT" || !Number.isFinite(price) || price <= 0) {
-                throw new Error("Binance Spot returned an invalid PAXGUSDT quote.");
-            }
-            return price;
-        } catch (error) {
-            lastError = error;
-        }
+    const now = Date.now();
+    if (Number.isFinite(directGoldSpotQuoteCache) && directGoldSpotQuoteCache > 0 && now - directGoldSpotQuoteAt <= 1500) {
+        return directGoldSpotQuoteCache;
     }
-    throw new Error(`Direct Binance Spot PAXGUSDT price fallback failed: ${lastError?.message || String(lastError || "unknown error")}`);
+    if (directGoldSpotQuotePromise) return await directGoldSpotQuotePromise;
+    directGoldSpotQuotePromise = (async () => {
+        const bases = [
+            "https://data-api.binance.vision",
+            "https://api.binance.com"
+        ];
+        let lastError = null;
+        for (const base of bases) {
+            try {
+                const url = `${base}/api/v3/ticker/price?symbol=PAXGUSDT`;
+                const response = await fetch(url, { cache: "no-store", headers: { "Accept": "application/json" } });
+                const payload = await response.json().catch(() => ({}));
+                if (!response.ok) throw new Error(`HTTP ${response.status}: ${payload?.msg || payload?.message || payload?.code || "no details"}`);
+                const price = Number(payload?.price);
+                if (payload?.symbol !== "PAXGUSDT" || !Number.isFinite(price) || price <= 0) {
+                    throw new Error("Binance Spot returned an invalid PAXGUSDT quote.");
+                }
+                directGoldSpotQuoteCache = price;
+                directGoldSpotQuoteAt = Date.now();
+                return price;
+            } catch (error) {
+                lastError = error;
+            }
+        }
+        // If a quote request fails transiently, use only a very recent successful
+        // quote for both panels. Never silently keep an old mark as if it were live.
+        if (Number.isFinite(directGoldSpotQuoteCache) && directGoldSpotQuoteCache > 0 && Date.now() - directGoldSpotQuoteAt <= 10000) {
+            console.warn("[Gold price feed] Binance quote request failed; reusing the shared quote from", Math.round((Date.now() - directGoldSpotQuoteAt) / 1000), "seconds ago.");
+            return directGoldSpotQuoteCache;
+        }
+        throw new Error(`Direct Binance Spot PAXGUSDT price failed or is stale: ${lastError?.message || String(lastError || "unknown error")}`);
+    })();
+    try {
+        return await directGoldSpotQuotePromise;
+    } finally {
+        directGoldSpotQuotePromise = null;
+    }
 }
 
 async function fetchDirectGoldSpotCandlePayload(frame, limit = 500) {
@@ -6422,13 +6445,18 @@ setInterval(refreshMultiTimeframePanel, 60000);
         };
     }
 
+    function getSidewaysAlertText() {
+        const reason = String(state.sidewaysReason || '');
+        const efficiencyMatch = reason.match(/low directional efficiency\s*\(([^)]+)\)/i);
+        if (efficiencyMatch) return `SIDEWAYS MARKET: DO NOT OPEN A NEW POSITION. Low directional efficiency (${efficiencyMatch[1]}).`;
+        return `SIDEWAYS MARKET: DO NOT OPEN A NEW POSITION. ${reason || 'Directional efficiency is too low or market data is insufficient.'}`;
+    }
+
     function renderUi() {
         const sidewaysAlert = $('sidewaysMarketAlert');
         if (sidewaysAlert) {
             sidewaysAlert.style.display = state.sidewaysPaused ? 'block' : 'none';
-            sidewaysAlert.textContent = state.sidewaysPaused
-                ? `SIDEWAYS MARKET: automatic entries are paused. ${state.sidewaysReason || 'Waiting for clearer directional movement.'} Existing-position protection remains active.`
-                : '';
+            sidewaysAlert.textContent = state.sidewaysPaused ? getSidewaysAlertText() : '';
         }
         const badge = $('demoRobotBadge');
         const toggle = $('demoRobotToggle');
@@ -6632,7 +6660,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                     titleEl.textContent = p.direction === 'long' ? 'OPEN PAPER POSITION · LONG' : 'OPEN PAPER POSITION · SHORT';
                     titleEl.className = 'demo-position-title demo-position-side ' + p.direction;
                 }
-                if (subtitleEl) subtitleEl.textContent = `${marketName(p.market)} · ${p.hitTP1 ? 'TP1 reached · 20% closed' : 'Position open'} · Live BTC mark when WebSocket is available; other feeds use polling`;
+                if (subtitleEl) subtitleEl.textContent = p.market === 'GOLD' ? (p.goldMarkFeedStale ? 'Gold · Binance Spot PAXG/USDT mark unavailable or stale; displayed PnL uses the last recorded quote.' : `Gold · Binance Spot PAXG/USDT mark · ${p.hitTP1 ? 'TP1 reached · 20% closed' : 'Position open'} · PAXG is a gold-backed spot proxy, not the XAU/USD broker quote.`) : `${marketName(p.market)} · ${p.hitTP1 ? 'TP1 reached · 20% closed' : 'Position open'} · Live BTC mark when WebSocket is available; other feeds use polling`;
                 if (pnlEl) {
                     pnlEl.textContent = fmtUsdPnl(totalOpenPnl);
                     pnlEl.className = 'demo-position-pnl ' + (totalOpenPnl > 0 ? 'positive' : (totalOpenPnl < 0 ? 'negative' : 'neutral'));
@@ -6714,6 +6742,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
             if (state.position !== position || !Number.isFinite(mark) || mark <= 0) return;
             position.markPrice = mark;
             position.lastMarkTime = Date.now();
+            position.goldMarkFeedStale = false;
             updatePositionPnlMetrics(position, mark);
             currentPrice = mark;
             const livePriceEl = $('marketPrice');
@@ -6721,6 +6750,9 @@ setInterval(refreshMultiTimeframePanel, 60000);
             renderUi();
         } catch (error) {
             console.warn('[Gold position mark refresh] Could not update mark:', error?.message || String(error));
+            if (state.position === position && position.market === 'GOLD') {
+                position.goldMarkFeedStale = true;
+            }
         } finally {
             independentGoldMarkRefreshBusy = false;
         }
@@ -7976,7 +8008,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
                         }
                         state.sidewaysPaused = true;
                         state.sidewaysReason = sidewaysCheck.reason;
-                        setMessage(`SIDEWAYS MARKET: new automatic entries paused. ${sidewaysCheck.reason}. Existing-position protection remains active. Waiting for clearer directional movement.`);
+                        setMessage(getSidewaysAlertText());
                         savePersistentState();
                         renderUi();
                         return;
@@ -9558,7 +9590,7 @@ setInterval(refreshMultiTimeframePanel, 60000);
       const capLabel=document.getElementById('terminalMarketCapLabel'),capValue=document.getElementById('terminalMarketCapValue');
       if(capLabel&&capValue){const change=document.getElementById('terminalGoldChange');if(m==='BTC'){capLabel.textContent='BTC MARKET CAP';capValue.textContent='Loading…';if(change)change.style.display='none';refreshBtcMarketCap();}else if(m==='GOLD'){capLabel.textContent='GOLD MARKET CAP ESTIMATE';capValue.textContent=document.getElementById('marketPrice')?.textContent||'Loading gold spot price…';if(change){change.style.display='block';change.textContent='Waiting for live 24H change…';change.style.color='#8fa9c2';}}else if(m==='OIL_BRENT'||m==='OIL_WTI'){capLabel.textContent=m==='OIL_BRENT'?'BRENT CRUDE SPOT':'WTI CRUDE SPOT';capValue.textContent='Chart quote';if(change){change.style.display='block';change.textContent='TradingView chart only';change.style.color='#8fa9c2';}}else{capLabel.textContent='MARKET CAP';capValue.textContent=m==='SILVER'?'Global commodity value · estimate unavailable':'Index · no market cap';if(change)change.style.display='none';}}
       volume.querySelector('strong').textContent='Not supplied by current feed';
-      const title=document.getElementById('chartTitle');if(title&&!document.getElementById('exchangeWebsiteSelector')?.value?.match(/^(OANDA|BINANCE|BINGX)$/)){const name=({GOLD:'Gold · XAU/USD',BTC:'Bitcoin · BTC/USD',SILVER:'Silver · XAG/USD',NASDAQ:'NASDAQ · US Tech 100',OIL_BRENT:'Oil Brent · USD',OIL_WTI:'Oil WTI · USD'})[m]||m;title.textContent=`${name} · TradingView ${getChartIntervalForTopbar()}`;}
+      const title=document.getElementById('chartTitle');if(title&&!document.getElementById('exchangeWebsiteSelector')?.value?.match(/^(OANDA|BINANCE|BINGX)$/)){const name=({GOLD:'Gold · Binance PAXG/USDT proxy',BTC:'Bitcoin · BTC/USD',SILVER:'Silver · XAG/USD',NASDAQ:'NASDAQ · US Tech 100',OIL_BRENT:'Oil Brent · USD',OIL_WTI:'Oil WTI · USD'})[m]||m;title.textContent=`${name} · TradingView ${getChartIntervalForTopbar()}`;}
     }
     function getChartIntervalForTopbar(){const sel=document.getElementById('btcSignalTimeframe');return selectedMarket()==='BTC'?(sel?.value||'15m'):'15m';}
     let capBusy=false;
@@ -9614,18 +9646,19 @@ setInterval(refreshMultiTimeframePanel, 60000);
 
 
 <style id="login-panel-layout-fix">
-/* Login-only presentation fix: show authentication as a centered overlay, not a grid item. */
-body:has(#supabaseAuthCard.terminal-auth-open)::after{
-  content:"";position:fixed;inset:0;background:rgba(1,7,15,.78);
-  backdrop-filter:blur(4px);-webkit-backdrop-filter:blur(4px);z-index:9997;
+/* Login-only presentation fix: a dimmed, clickable backdrop and an interactive centered panel. */
+#terminalAuthBackdrop{
+  position:fixed;inset:0;display:none;background:rgba(1,7,15,.58);
+  z-index:2147483000;pointer-events:auto;
 }
+#terminalAuthBackdrop.terminal-auth-backdrop-open{display:block;}
 #supabaseAuthCard.terminal-auth-open{
   display:block!important;position:fixed!important;top:50%!important;left:50%!important;
   right:auto!important;bottom:auto!important;transform:translate(-50%,-50%)!important;
   width:min(560px,calc(100vw - 28px))!important;max-width:560px!important;
   max-height:calc(100dvh - 28px)!important;overflow:auto!important;
   margin:0!important;padding:24px!important;grid-area:auto!important;
-  z-index:9998!important;box-sizing:border-box!important;
+  z-index:2147483001!important;box-sizing:border-box!important;
   border:1px solid rgba(56,218,250,.42)!important;
   border-radius:16px!important;background:linear-gradient(145deg,#0c1c2f,#050f1c)!important;
   box-shadow:0 24px 80px rgba(0,0,0,.62),0 0 28px rgba(0,180,240,.12)!important;
@@ -9658,12 +9691,19 @@ body:has(#supabaseAuthCard.terminal-auth-open)::after{
     const panel=document.getElementById('supabaseAuthCard');
     if(!panel||panel.dataset.layoutFixReady==='1')return;
     panel.dataset.layoutFixReady='1';
+    const backdrop=document.createElement('div');
+    backdrop.id='terminalAuthBackdrop';backdrop.setAttribute('aria-hidden','true');
+    document.body.appendChild(backdrop);
     const close=document.createElement('button');
     close.type='button';close.className='terminal-auth-close';close.setAttribute('aria-label','Close login panel');close.title='Close';close.textContent='×';
     panel.insertBefore(close,panel.firstChild);
-    function closePanel(){panel.classList.remove('terminal-auth-open');}
+    function syncBackdrop(){backdrop.classList.toggle('terminal-auth-backdrop-open',panel.classList.contains('terminal-auth-open'));}
+    function closePanel(){panel.classList.remove('terminal-auth-open');syncBackdrop();}
     close.addEventListener('click',closePanel);
+    backdrop.addEventListener('click',closePanel);
+    new MutationObserver(syncBackdrop).observe(panel,{attributes:true,attributeFilter:['class']});
     document.addEventListener('keydown',function(event){if(event.key==='Escape'&&panel.classList.contains('terminal-auth-open'))closePanel();});
+    syncBackdrop();
   }
   if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',setupLoginPanel,{once:true});else setupLoginPanel();
 })();
