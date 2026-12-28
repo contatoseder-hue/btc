@@ -5450,20 +5450,31 @@ function updateDashboardFromCloudflare(data) {
     if (actualSignalHelp) actualSignalHelp.textContent = `Signal is calculated only from closed ${signalIntervalLabel.toLowerCase()} candles. Other markets remain on 15-minute ECI.`;
     document.title = `${market.label} ${signalIntervalLabel} Scalp Dashboard`;
 
-    currentPrice = Number.isFinite(Number(data.price))
-        ? Number(data.price)
-        : null;
+    // Gold's signal/ECI payload may contain a Worker quote from a different
+    // instrument or source. Never let it overwrite the authoritative Binance Spot
+    // PAXGUSDT quote used by the live-price panel, paper entry, and open-position mark.
+    // BTC and other markets retain their existing Worker price handling.
+    const goldUsesDirectSpotQuote = selectedMarket === "GOLD";
+    if (!goldUsesDirectSpotQuote) {
+        currentPrice = Number.isFinite(Number(data.price))
+            ? Number(data.price)
+            : null;
 
-    const marketPriceLive = document.getElementById("marketPriceLive");
-    if (marketPriceLive) {
-        marketPriceLive.innerHTML = currentPrice !== null
-            ? `<span class="live-dot"></span><span>LIVE • ${data.priceSource ? String(data.priceSource).toUpperCase() : getMarketPriceSourceBadge()}</span>`
-            : '<span class="live-dot" style="background:#ef4444;animation:none;"></span><span>PRICE UNAVAILABLE</span>';
-        marketPriceLive.style.color = currentPrice !== null ? "#22c55e" : "#ef4444";
+        const marketPriceLive = document.getElementById("marketPriceLive");
+        if (marketPriceLive) {
+            marketPriceLive.innerHTML = currentPrice !== null
+                ? `<span class="live-dot"></span><span>LIVE • ${data.priceSource ? String(data.priceSource).toUpperCase() : getMarketPriceSourceBadge()}</span>`
+                : '<span class="live-dot" style="background:#ef4444;animation:none;"></span><span>PRICE UNAVAILABLE</span>';
+            marketPriceLive.style.color = currentPrice !== null ? "#22c55e" : "#ef4444";
+        }
+
+        document.getElementById("marketPrice").textContent =
+            currentPrice !== null ? formatPrice(currentPrice) : "Unavailable";
+    } else {
+        // Refresh from the same direct endpoint used for the open Gold paper mark.
+        // Do not display a Worker-supplied Gold quote as if it were PAXGUSDT.
+        fetchCurrentPrice();
     }
-
-    document.getElementById("marketPrice").textContent =
-        currentPrice !== null ? formatPrice(currentPrice) : "Unavailable";
 
     const priceLabelText = document.getElementById("marketPriceLabelText");
     if (priceLabelText) {
